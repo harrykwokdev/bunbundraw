@@ -1,0 +1,19 @@
+{
+  "name": "@researchflow/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/index.ts",
+    "start": "bun src/index.ts"
+  },
+  "dependencies": {
+    "@researchflow/agent-runtime": "workspace:*",
+    "@researchflow/db": "workspace:*",
+    "@researchflow/llm": "workspace:*",
+    "@researchflow/shared": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.7.0",
+    "zod": "^4.4.3"
+  }
+}

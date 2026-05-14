@@ -1,0 +1,34 @@
+{
+  "name": "researchflow",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "bun@1.3.14",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "concurrently -n web,server -c blue,green \"bun run dev:web\" \"bun run dev:server\"",
+    "dev:web": "bun --filter @researchflow/web dev",
+    "dev:server": "bun --hot apps/server/src/index.ts",
+    "build": "bun --filter @researchflow/web build",
+    "start": "NODE_ENV=production bun apps/server/src/index.ts",
+    "lint": "eslint apps packages --ext .ts,.tsx",
+    "db:push": "mkdir -p data && bunx drizzle-kit push --force",
+    "test": "bun test",
+    "test:watch": "bun test --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/bun": "^1.3.14",
+    "@types/node": "^20",
+    "better-sqlite3": "^12.10.0",
+    "concurrently": "^9.2.1",
+    "drizzle-kit": "^0.31.10",
+    "eslint": "^9",
+    "typescript": "^5",
+    "typescript-eslint": "^8.59.3"
+  },
+  "trustedDependencies": [
+    "better-sqlite3",
+    "unrs-resolver"
+  ]
+}

@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build output
+**/dist/
+**/.vite/
+*.tsbuildinfo
+
+# Test coverage
+coverage/
+
+# Database & runtime data (local-first; never commit)
+/data/
+/drizzle/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Uploaded files
+/uploads/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+*.pem
+.idea/
+.vscode/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Claude / agent
+.claude/
+.superpowers/

@@ -1,0 +1,515 @@
+import {
+  BaseBoxShapeUtil,
+  HTMLContainer,
+  Rectangle2d,
+  Group2d,
+  T,
+  type TLBaseShape,
+  lerp,
+  resizeBox,
+} from 'tldraw';
+import { getModule } from '@researchflow/shared';
+import { STATUS_CONFIG, getNodeColors, nodeContentStyle } from './shared';
+import { useWorkflowStore } from '@/store/workflow-store';
+import { ScrollableContainer } from './ScrollableContainer';
+
+export type DataNodeShape = TLBaseShape<
+  'data-node',
+  {
+    w: number;
+    h: number;
+    moduleType: string;
+    status: string;
+    inputData: string;
+    outputData: string;
+    config: string;
+    errorMessage: string;
+  }
+>;
+
+declare module '@tldraw/tlschema' {
+  interface TLGlobalShapePropsMap {
+    'data-node': DataNodeShape['props'];
+  }
+}
+
+export const dataNodeShapeProps = {
+  w: T.nonZeroNumber,
+  h: T.nonZeroNumber,
+  moduleType: T.string,
+  status: T.string,
+  inputData: T.string,
+  outputData: T.string,
+  config: T.string,
+  errorMessage: T.string,
+};
+
+export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
+  static override type = 'data-node' as const;
+  static override props = dataNodeShapeProps;
+
+  override canResize = () => true;
+  override isAspectRatioLocked = () => false;
+
+  getDefaultProps(): DataNodeShape['props'] {
+    return {
+      w: 200,
+      h: 120,
+      moduleType: 'pdf-input',
+      status: 'idle',
+      inputData: '',
+      outputData: '',
+      config: '',
+      errorMessage: '',
+    };
+  }
+
+  override getGeometry(shape: DataNodeShape) {
+    return new Group2d({
+      children: [
+        new Rectangle2d({ width: shape.props.w, height: shape.props.h, isFilled: true }),
+      ],
+    });
+  }
+
+  override getIndicatorPath(_shape: DataNodeShape) {  
+    return new Path2D();
+  }
+
+  override onResize(shape: DataNodeShape, info: Parameters<typeof resizeBox>[1]) {
+    return resizeBox(shape, info);
+  }
+
+  override getInterpolatedProps(
+    startShape: DataNodeShape,
+    endShape: DataNodeShape,
+    t: number
+  ): DataNodeShape['props'] {
+    return {
+      ...startShape.props,
+      w: lerp(startShape.props.w, endShape.props.w, t),
+      h: lerp(startShape.props.h, endShape.props.h, t),
+    };
+  }
+
+  component(shape: DataNodeShape) {
+    const { w, h, moduleType, status, inputData, outputData, errorMessage } = shape.props;
+    let parsedInput: Record<string, unknown> | string = '';
+    try { parsedInput = inputData ? JSON.parse(inputData) : ''; } catch {}
+    let parsedOutput: Record<string, unknown> | string = '';
+    try { parsedOutput = outputData ? JSON.parse(outputData) : ''; } catch {}
+    const editor = this.editor;
+    const colors = getNodeColors(moduleType);
+    const statusCfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.idle;
+
+    let previewText = '';
+    try {
+      if (outputData) {
+        previewText = typeof parsedOutput === 'string' ? parsedOutput : JSON.stringify(parsedOutput);
+      } else if (inputData) {
+        if (typeof parsedInput === 'object' && parsedInput !== null && 'fileName' in parsedInput) {
+          previewText = (parsedInput as { fileName: string }).fileName;
+        } else if (typeof parsedInput === 'string') {
+          previewText = parsedInput;
+        } else {
+          previewText = JSON.stringify(parsedInput);
+        }
+      }
+    } catch {
+      previewText = inputData || outputData || '';
+    }
+
+    let moduleIcon = colors.icon;
+    let moduleLabel = colors.label;
+    try {
+      const mod = getModule(moduleType);
+      moduleIcon = mod.icon;
+      moduleLabel = mod.label;
+    } catch {}
+
+    let imageSrc: string | null = null;
+    try {
+      if (moduleType === 'image-input' && inputData && typeof parsedInput === 'object') {
+        const inp = parsedInput as Record<string, unknown>;
+        if (inp.filePath) {
+          imageSrc = `/api/files/${inp.filePath}`;
+        }
+      }
+    } catch {}
+
+    const isTextInput = moduleType === 'text-input';
+    const isPdfInput = moduleType === 'pdf-input';
+
+    let pdfUrl: string | null = null;
+    let pdfFileName = '';
+    let pdfTextPreview = '';
+    try {
+      if (isPdfInput && inputData && typeof parsedInput === 'object') {
+        const inp = parsedInput as Record<string, unknown>;
+        if (inp.filePath) {
+          pdfUrl = `/api/files/${inp.filePath}`;
+          pdfFileName = inp.fileName as string || '';
+          pdfTextPreview = inp.textPreview as string || '';
+        }
+      }
+    } catch {}
+
+    let savedText = '';
+    try {
+      if (isTextInput && inputData) {
+        savedText = typeof parsedInput === 'string' ? parsedInput : ((parsedInput as Record<string, unknown>).text as string ?? '');
+      }
+    } catch {
+      savedText = typeof inputData === 'string' ? inputData : '';
+    }
+
+    const acceptTypes = moduleType === 'image-input'
+      ? '.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp'
+      : '.pdf,.txt,.md,.csv';
+
+    const uploadLabel = status === 'uploading'
+      ? '上传中...'
+      : moduleType === 'image-input'
+        ? '上传图片'
+        : '上传文件';
+
+    const emptyHint = moduleType === 'image-input'
+      ? '点击下方上传图片'
+      : '暂无数据';
+
+    const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      editor.updateShape({ id: shape.id, type: 'data-node', props: { status: 'uploading' } });
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('nodeId', shape.id);
+        const res = await fetch('/api/upload', { method: 'POST', body: formData });
+        if (!res.ok) throw new Error('Upload failed');
+        const data = await res.json();
+        editor.updateShape({
+          id: shape.id,
+          type: 'data-node',
+          props: {
+            inputData: JSON.stringify({
+              fileName: file.name,
+              fileId: data.id,
+              filePath: data.filePath,
+              textPreview: data.textPreview,
+              content: data.extractedText || data.textPreview || '',
+            }),
+            status: 'done',
+          },
+        });
+      } catch (err) {
+        editor.updateShape({
+          id: shape.id,
+          type: 'data-node',
+          props: {
+            status: 'error',
+            errorMessage: err instanceof Error ? err.message : 'Upload failed',
+          },
+        });
+      }
+    };
+
+    const isUploading = status === 'uploading';
+
+    const isSelected = this.editor.getSelectedShapeIds().includes(
+      shape.id as unknown as import('tldraw').TLShapeId
+    );
+
+    return (
+      <HTMLContainer>
+        <div
+          style={{
+            width: w,
+            height: h,
+            borderRadius: 10,
+            overflow: 'visible',
+            backgroundColor: colors.bg,
+            border: `1.5px solid ${isSelected ? '#3b82f6' : '#e2e8f0'}`,
+            display: 'flex',
+            flexDirection: 'column',
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            pointerEvents: 'all',
+            position: 'relative',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+          }}
+          onPointerDown={(e) => {
+            const store = useWorkflowStore.getState();
+            if (store.connecting.active) {
+              e.stopPropagation();
+              e.preventDefault();
+              store.cancelConnecting();
+            }
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 10px',
+              borderBottom: `2px solid ${colors.header}`,
+              color: '#1e293b',
+              fontSize: 12,
+              fontWeight: 600,
+              minHeight: 30,
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ fontSize: 14 }}>{moduleIcon}</span>
+            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {moduleLabel}
+            </span>
+            <span
+              style={{
+                fontSize: 9,
+                padding: '1px 6px',
+                borderRadius: 4,
+                backgroundColor: '#f1f5f9',
+                color: '#64748b',
+                fontWeight: 500,
+              }}
+            >
+              Data
+            </span>
+            {status !== 'idle' && (
+              <span
+                style={{
+                  fontSize: 9,
+                  padding: '1px 6px',
+                  borderRadius: 4,
+                  backgroundColor: statusCfg.bgColor,
+                  color: statusCfg.color,
+                  fontWeight: 600,
+                }}
+              >
+                {statusCfg.label}
+              </span>
+            )}
+          </div>
+
+          {isTextInput ? (
+            <>
+              <textarea
+                value={savedText}
+                placeholder="在此输入文本..."
+                onChange={(e) => {
+                  editor.updateShape({
+                    id: shape.id,
+                    type: 'data-node',
+                    props: {
+                      inputData: JSON.stringify({ text: e.target.value }),
+                      ...(status === 'done' ? { status: 'idle' } : {}),
+                    },
+                  });
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  padding: '6px 10px',
+                  border: 'none',
+                  outline: 'none',
+                  resize: 'none',
+                  fontSize: 10,
+                  lineHeight: 1.4,
+                  color: '#334155',
+                  fontFamily: 'system-ui, -apple-system, sans-serif',
+                  backgroundColor: 'transparent',
+                  boxSizing: 'border-box',
+                  width: '100%',
+                }}
+              />
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '4px 10px',
+                  borderTop: '1px solid #f1f5f9',
+                  flexShrink: 0,
+                  minHeight: 28,
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  onClick={() => {
+                    if (!savedText.trim()) return;
+                    editor.updateShape({
+                      id: shape.id,
+                      type: 'data-node',
+                      props: { status: 'done', errorMessage: '', outputData: savedText },
+                    });
+                  }}
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '2px 8px',
+                    borderRadius: 6,
+                    backgroundColor: status === 'done' ? '#dcfce7' : (savedText.trim() ? colors.header : '#f1f5f9'),
+                    color: status === 'done' ? '#16a34a' : (savedText.trim() ? '#ffffff' : '#94a3b8'),
+                    border: '1px solid',
+                    borderColor: status === 'done' ? '#bbf7d0' : (savedText.trim() ? 'transparent' : '#e2e8f0'),
+                    fontSize: 10,
+                    cursor: savedText.trim() ? 'pointer' : 'default',
+                    fontWeight: 600,
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  {status === 'done' ? '✓ 已完成' : '完成输入'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <ScrollableContainer
+                contentStyle={nodeContentStyle()}
+              >
+                {errorMessage ? (
+                  <div style={{ color: '#dc2626' }}>{errorMessage}</div>
+                ) : isPdfInput && pdfUrl ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <span style={{ fontSize: 11, color: '#dc2626' }}>PDF</span>
+                      <span style={{ fontSize: 10, color: '#334155', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                        {pdfFileName}
+                      </span>
+                    </div>
+                    {pdfTextPreview && (
+                      <div style={{ fontSize: 9, color: '#64748b', lineHeight: 1.4, wordBreak: 'break-all' }}>
+                        {pdfTextPreview.slice(0, 200)}{pdfTextPreview.length > 200 ? '...' : ''}
+                      </div>
+                    )}
+                    <button
+                      onClick={(e) => { e.stopPropagation(); window.open(pdfUrl!, '_blank'); }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      style={{
+                        padding: '3px 8px',
+                        borderRadius: 4,
+                        border: '1px solid #dc262620',
+                        backgroundColor: '#fef2f2',
+                        color: '#dc2626',
+                        fontSize: 10,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        fontFamily: 'inherit',
+                      }}
+                    >
+                      <span style={{ fontSize: 10 }}>↗</span> 预览 PDF
+                    </button>
+                  </div>
+                ) : imageSrc ? (
+                  <img
+                    src={imageSrc}
+                    alt="preview"
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      borderRadius: 4,
+                    }}
+                  />
+                ) : previewText ? (
+                  <div style={{ wordBreak: 'break-all' }}>{previewText}</div>
+                ) : (
+                  <div style={{ color: '#94a3b8', fontStyle: 'italic' }}>{emptyHint}</div>
+                )}
+              </ScrollableContainer>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '4px 10px',
+                  gap: 6,
+                  borderTop: '1px solid #f1f5f9',
+                  flexShrink: 0,
+                  minHeight: 28,
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <label
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '2px 8px',
+                    borderRadius: 6,
+                    backgroundColor: isUploading ? '#f5f3ff' : '#f8fafc',
+                    color: isUploading ? '#8b5cf6' : '#475569',
+                    border: '1px solid #e2e8f0',
+                    fontSize: 10,
+                    cursor: isUploading ? 'not-allowed' : 'pointer',
+                    fontWeight: 600,
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  {uploadLabel}
+                  <input
+                    type="file"
+                    accept={acceptTypes}
+                    style={{ display: 'none' }}
+                    onChange={handleFileUpload}
+                    disabled={isUploading}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  />
+                </label>
+              </div>
+            </>
+          )}
+
+          <div
+            data-port={shape.id}
+            data-side="right"
+            style={{
+              position: 'absolute',
+              right: -8.75,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              width: 16,
+              height: 16,
+              boxSizing: 'border-box',
+              borderRadius: '50%',
+              backgroundColor: colors.header,
+              border: '2px solid #ffffff',
+              cursor: 'crosshair',
+              zIndex: 10,
+              boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              const store = useWorkflowStore.getState();
+              if (store.connecting.active) {
+                store.cancelConnecting();
+              } else {
+                const rect = (e.target as HTMLElement).getBoundingClientRect();
+                store.startConnecting(
+                  shape.id,
+                  moduleType,
+                  'out',
+                  rect.left + rect.width / 2,
+                  rect.top + rect.height / 2,
+                );
+              }
+            }}
+          />
+        </div>
+      </HTMLContainer>
+    );
+  }
+}

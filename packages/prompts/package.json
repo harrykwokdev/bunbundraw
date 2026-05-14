@@ -1,0 +1,17 @@
+{
+  "name": "@researchflow/prompts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./analyze": "./src/analyze.ts",
+    "./summarize": "./src/summarize.ts",
+    "./idea-gen": "./src/idea-gen.ts",
+    "./evaluate": "./src/evaluate.ts",
+    "./decide": "./src/decide.ts"
+  },
+  "dependencies": {
+    "@researchflow/shared": "workspace:*"
+  }
+}
