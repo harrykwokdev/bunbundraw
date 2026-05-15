@@ -5,7 +5,13 @@ import { resolve } from "path";
 
 const SERVER_URL = process.env.SERVER_URL ?? "http://localhost:3001";
 
+// Base path for assets. When building for GitHub Pages we serve under
+// `https://<user>.github.io/bunbundraw/`, so all asset URLs must include
+// that prefix. Local dev/prod-server keep the default `/`.
+const BASE = process.env.VITE_BASE ?? "/";
+
 export default defineConfig({
+  base: BASE,
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

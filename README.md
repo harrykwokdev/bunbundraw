@@ -1,5 +1,6 @@
 # ResearchFlow
 
+[![Live Demo](https://img.shields.io/badge/Live-Demo-22c55e?logo=github)](https://harrykwokdev.github.io/bunbundraw/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Bun](https://img.shields.io/badge/Bun-1.3+-fbf0df?logo=bun&logoColor=000)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=fff)](https://www.typescriptlang.org)
@@ -24,9 +25,12 @@ A visual research agent (可视化科研 Agent). Drag nodes onto an infinite can
 
 ## Demo
 
-> 📸 **Screenshot coming soon** — drop a recording into `docs/demo.gif` and
-> replace this block. Until then, the [Quick Start](#quick-start) below gets
-> you a working local instance in under a minute.
+**🌐 Live UI preview**: [harrykwokdev.github.io/bunbundraw](https://harrykwokdev.github.io/bunbundraw/)
+
+The hosted version is a **static UI preview** — you can drag nodes around and
+explore the interface, but running nodes, file uploads, and the cross-workflow
+library all require the local backend. The [Quick Start](#quick-start) below
+gets you a fully functional instance in under a minute.
 
 <!--
 Once you have a screenshot/GIF, replace the block above with:
