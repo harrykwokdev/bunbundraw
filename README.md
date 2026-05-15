@@ -14,6 +14,21 @@ A visual research agent (可视化科研 Agent). Drag nodes onto an infinite can
 - 🧐 Self-critique with structured scores and 🔁 iteratively refine until a quality threshold is met
 - 💬 Free-form Q&A against any combination of the above
 
+## Demo
+
+> 📸 **Screenshot coming soon** — drop a recording into `docs/demo.gif` and
+> replace this block. Until then, the [Quick Start](#quick-start) below gets
+> you a working local instance in under a minute.
+
+<!--
+Once you have a screenshot/GIF, replace the block above with:
+
+![ResearchFlow canvas](docs/demo.gif)
+
+Recommended capture: a planner node accepting a goal, the resulting DAG
+materialising on the canvas, then one downstream node running.
+-->
+
 ## Tech Stack
 
 | Layer | Tech |
