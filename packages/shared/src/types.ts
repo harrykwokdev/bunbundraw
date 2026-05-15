@@ -33,6 +33,9 @@ export const COMPATIBILITY_MATRIX: Record<string, PortDataType[]> = {
   evaluate: ['text', 'ideas', 'eval'],
   decide: ['text', 'ideas', 'eval'],
   ask: ['file', 'text', 'image', 'ideas', 'eval'],
+  'library-save': ['file', 'text', 'image', 'ideas', 'eval'],
+  critic: ['file', 'text', 'image', 'ideas', 'eval'],
+  refine: ['file', 'text', 'image', 'ideas', 'eval'],
 };
 
 export function canConnect(

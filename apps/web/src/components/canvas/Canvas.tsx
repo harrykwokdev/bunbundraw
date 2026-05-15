@@ -13,6 +13,7 @@ import { ConnectionOverlay } from './ConnectionOverlay';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { useWorkflowStore } from '@/store/workflow-store';
 import { useSettingsStore } from '@/store/settings-store';
+import { getModule } from '@researchflow/shared';
 import { useCanvasNodes } from './hooks/useCanvasNodes';
 
 const shapeUtils = [DataNodeShapeUtil, FunctionNodeShapeUtil];
@@ -147,7 +148,16 @@ function CanvasInner() {
 
       let llmConfig: import('@/store/settings-store').LLMConfig | undefined;
 
-      if (node?.type === 'idea-gen') {
+      // Tool-style data nodes (arxiv-search, web-fetch) execute server-side
+      // without an LLM. Skip API-key validation for them entirely.
+      const isToolDataNode =
+        node?.type === 'arxiv-search' ||
+        node?.type === 'web-fetch' ||
+        node?.type === 'library-search';
+
+      if (isToolDataNode) {
+        // no llm setup required
+      } else if (node?.type === 'idea-gen') {
         const ideaSlots = Array.isArray(nodeConfig.ideaSlots)
           ? (nodeConfig.ideaSlots as { style: string; llmConfigId?: string }[])
           : [];
@@ -216,7 +226,11 @@ function CanvasInner() {
       try {
         const customPrompts = useSettingsStore.getState().settings.promptTemplates;
         let requestBody: Record<string, unknown>;
-        if (node?.type === 'idea-gen') {
+        if (isToolDataNode) {
+          // Tool data nodes don't need LLM settings — engine will call
+          // executor.execute() without invoking any LLM.
+          requestBody = { workflowId: wid, nodeId, customPrompts };
+        } else if (node?.type === 'idea-gen') {
           const ideaSlots = (nodeConfig.ideaSlots ?? []) as { style: string; llmConfigId?: string }[];
           const slotLlmSettings: Record<number, { provider: string; apiKey: string; model: string; baseUrl: string }> = {};
           ideaSlots.forEach((slot, i) => {
@@ -307,8 +321,16 @@ function CanvasInner() {
                   const alreadyExists = !!editor.getShape(shapeId);
                   if (alreadyExists) continue;
 
+                  // Resolve shape type from the module registry — child can be
+                  // either a data or a function node (planner creates a mix).
+                  let shapeType: 'data-node' | 'function-node' = 'data-node';
+                  try {
+                    const mod = getModule(child.type as string);
+                    shapeType = mod.category === 'function' ? 'function-node' : 'data-node';
+                  } catch { /* unknown module type → default to data */ }
+
                   editor.createShape({
-                    type: 'data-node',
+                    type: shapeType,
                     id: shapeId,
                     x: child.positionX as number,
                     y: child.positionY as number,
@@ -316,12 +338,12 @@ function CanvasInner() {
                   });
                   editor.updateShape({
                     id: shapeId,
-                    type: 'data-node',
+                    type: shapeType,
                     props: {
-                      status: 'done',
-                      inputData: child.inputData as string,
-                      outputData: child.inputData as string,
-                      config: child.config as string,
+                      status: (child.status as string) || 'idle',
+                      inputData: (child.inputData as string) || '',
+                      outputData: (child.outputData as string) || '',
+                      config: (child.config as string) || '',
                       errorMessage: '',
                     },
                   });
@@ -509,7 +531,7 @@ function CanvasInner() {
     <>
       <Toolbar onAddNode={handleAddNode} />
       <ConnectionOverlay />
-      {createPortal(<SettingsPanel panelOpen={!!selectedNode} />, document.body)}
+      {createPortal(<SettingsPanel />, document.body)}
       {isDragging && (
         <div
           data-researchflow-canvas

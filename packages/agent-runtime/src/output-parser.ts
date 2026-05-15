@@ -91,6 +91,15 @@ export interface DecideOutput {
   nextSteps: string[];
 }
 
+export interface CriticOutput {
+  overall: number;
+  scores: Record<string, number>;
+  issues: string[];
+  suggestions: string[];
+  passes: boolean;
+  verdict?: string;
+}
+
 export function getOutputSummary(moduleType: string, parsed: unknown): string {
   if (!parsed || typeof parsed !== 'object') return '';
 
@@ -120,6 +129,12 @@ export function getOutputSummary(moduleType: string, parsed: unknown): string {
   }
   if (moduleType === 'ask') {
     return typeof parsed === 'string' ? parsed : '';
+  }
+  if (moduleType === 'critic') {
+    const d = parsed as CriticOutput;
+    if (typeof d?.overall === 'number') {
+      return `${d.overall.toFixed(1)}/10 · ${d.passes ? '通过' : '未通过'}${d.verdict ? ' · ' + d.verdict : ''}`;
+    }
   }
   return '';
 }

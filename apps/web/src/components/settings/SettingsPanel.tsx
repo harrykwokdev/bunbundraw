@@ -5,9 +5,7 @@ import { useSettingsStore, type LLMConfig, type ConfigStatus } from '@/store/set
 import { getModule } from '@researchflow/shared';
 import { ScrollableContainer } from '@/components/canvas/shapes/ScrollableContainer';
 
-interface SettingsPanelProps {
-  panelOpen?: boolean;
-}
+// SettingsPanel takes no positional props — gear button is fixed bottom-left.
 
 const PROMPT_MODULES = [
   { type: 'analyze', label: '分析' },
@@ -357,7 +355,7 @@ function ConfigCard({ config, onUpdate, onRemove }: {
   );
 }
 
-export function SettingsPanel({ panelOpen }: SettingsPanelProps) {
+export function SettingsPanel() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'models' | 'prompts'>('models');
   const [editingModule, setEditingModule] = useState<string | null>(null);
@@ -377,51 +375,57 @@ export function SettingsPanel({ panelOpen }: SettingsPanelProps) {
   };
 
   const hasAnyKey = settings.configs.some((c) => c.apiKey);
-  const rightOffset = panelOpen ? 320 + 16 : 16;
 
   const tabStyle = (active: boolean): React.CSSProperties => ({
     flex: 1,
-    padding: '8px 0',
+    padding: '10px 0',
     fontSize: 12,
-    fontWeight: 600,
+    fontWeight: 500,
     textAlign: 'center',
     cursor: 'pointer',
     border: 'none',
-    backgroundColor: active ? '#ffffff' : '#f8fafc',
-    color: active ? '#1e293b' : '#94a3b8',
-    borderBottom: active ? '2px solid #3b82f6' : '2px solid transparent',
+    backgroundColor: 'transparent',
+    color: active ? 'var(--rf-text)' : 'var(--rf-text-dim)',
+    borderBottom: active ? '2px solid var(--rf-info)' : '2px solid transparent',
     fontFamily: 'inherit',
-    transition: 'all 0.15s',
+    transition: 'color var(--rf-duration) var(--rf-ease), border-color var(--rf-duration) var(--rf-ease)',
   });
 
   return (
     <>
+      {/* Settings gear sits in the bottom-RIGHT corner at a fixed position.
+          When NodeDetail slides in from the right, it naturally covers this
+          button — that's the desired behavior. Bottom-left is reserved for
+          the future minimap / global node overview. */}
       <button
         onClick={handleToggle}
+        title="设置"
         style={{
-          position: 'absolute',
+          position: 'fixed',
           bottom: 16,
-          right: rightOffset,
-          zIndex: 1100,
+          right: 16,
+          // Below NodeDetail (z=1000) so the panel covers the gear when open.
+          // Still above tldraw canvas.
+          zIndex: 900,
           width: 40,
           height: 40,
           borderRadius: 10,
-          backgroundColor: hasAnyKey ? '#ffffff' : '#fef3c7',
-          border: `1px solid ${hasAnyKey ? '#e2e8f0' : '#fbbf24'}`,
-          boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+          backgroundColor: hasAnyKey ? 'var(--rf-bg)' : 'var(--rf-warning-bg)',
+          border: `1px solid ${hasAnyKey ? 'var(--rf-border)' : 'rgba(245, 158, 11, 0.4)'}`,
+          boxShadow: 'var(--rf-shadow-md)',
           cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 18,
-          color: hasAnyKey ? '#64748b' : '#92400e',
-          transition: 'right 0.2s, all 0.15s',
+          fontSize: 16,
+          color: hasAnyKey ? 'var(--rf-text-muted)' : 'var(--rf-warning)',
+          transition: 'background-color var(--rf-duration) var(--rf-ease), transform var(--rf-duration) var(--rf-ease)',
         }}
         onMouseEnter={(e) => {
-          e.currentTarget.style.backgroundColor = hasAnyKey ? '#f8fafc' : '#fde68a';
+          (e.currentTarget as HTMLButtonElement).style.backgroundColor = hasAnyKey ? 'var(--rf-surface)' : '#fde68a';
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.backgroundColor = hasAnyKey ? '#ffffff' : '#fef3c7';
+          (e.currentTarget as HTMLButtonElement).style.backgroundColor = hasAnyKey ? 'var(--rf-bg)' : 'var(--rf-warning-bg)';
         }}
       >
         ⚙
@@ -430,26 +434,26 @@ export function SettingsPanel({ panelOpen }: SettingsPanelProps) {
       {open && (
         <>
           <div
-            style={{ position: 'fixed', inset: 0, zIndex: 1200, backgroundColor: 'rgba(0,0,0,0.15)' }}
+            style={{ position: 'fixed', inset: 0, zIndex: 1200, backgroundColor: 'rgba(15, 23, 42, 0.18)' }}
             onClick={() => { setOpen(false); setEditingModule(null); }}
           />
           <div
             style={{
               position: 'fixed',
-              bottom: 80,
-              right: rightOffset,
+              bottom: 70,
+              right: 16,
               zIndex: 1300,
               width: 480,
               height: 'calc(100vh - 100px)',
               maxHeight: 'calc(100vh - 100px)',
               display: 'flex',
               flexDirection: 'column',
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--rf-bg)',
               borderRadius: 12,
-              border: '1px solid #e2e8f0',
-              boxShadow: '0 8px 30px rgba(0,0,0,0.12)',
+              border: '1px solid var(--rf-border)',
+              boxShadow: 'var(--rf-shadow-lg)',
               overflow: 'hidden',
-              fontFamily: 'system-ui, -apple-system, sans-serif',
+              fontFamily: 'var(--rf-font-sans)',
             }}
           >
             <div style={{ display: 'flex', borderBottom: '1px solid #f1f5f9', flexShrink: 0 }}>

@@ -9,6 +9,7 @@ import { uploadRouter } from "./routes/upload";
 import { filesRouter } from "./routes/files";
 import { llmRouter } from "./routes/llm";
 import { exportRouter, importRouter } from "./routes/export-import";
+import { libraryRouter } from "./routes/library";
 
 const app = new Hono();
 
@@ -25,6 +26,7 @@ app.route("/api/files", filesRouter);
 app.route("/api/llm", llmRouter);
 app.route("/api/export", exportRouter);
 app.route("/api/import", importRouter);
+app.route("/api/library", libraryRouter);
 
 // Production: serve Vite-built frontend from apps/web/dist
 // Dev: SERVE_STATIC=0 (or unset with NODE_ENV=development) — Vite dev handles it.

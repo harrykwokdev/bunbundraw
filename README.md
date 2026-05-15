@@ -1,8 +1,18 @@
 # ResearchFlow
 
-AI-assisted research topic selection visual editor (AI 辅助科研选题可视化编辑器). Drag nodes onto an infinite canvas, wire them up, and let LLMs run the resulting analysis pipeline.
+A visual research agent (可视化科研 Agent). Drag nodes onto an infinite canvas, wire them up, and let an LLM-driven pipeline do the analysis — or hand the agent a research goal and let it plan the workflow for you.
 
 **Bun-native** end to end — no Node.js, no Next.js, no `better-sqlite3` in app code.
+
+## What it can do
+
+- 📄 Read your PDFs / text / images
+- 🔬 Fetch papers from arXiv, scrape web pages
+- 📚 Build a cross-workflow library and search it later
+- 🧭 Take a free-form research goal and auto-plan a DAG of nodes
+- 🔍 Analyse, summarise, brainstorm ideas, evaluate them, decide
+- 🧐 Self-critique with structured scores and 🔁 iteratively refine until a quality threshold is met
+- 💬 Free-form Q&A against any combination of the above
 
 ## Tech Stack
 
@@ -28,7 +38,7 @@ researchflow/
     ├── db/                     # bun:sqlite + drizzle schema
     ├── llm/                    # Vercel AI SDK wrapper
     ├── prompts/                # prompt builders
-    └── agent-runtime/          # NodeExecutor + scheduler + 9 nodes
+    └── agent-runtime/          # NodeExecutor + scheduler + 15 node types
 ```
 
 Dependency direction (acyclic): `agent-runtime → {llm, prompts, db, shared}`; `apps/* → packages/*`.
@@ -63,13 +73,36 @@ Open [http://localhost:3000](http://localhost:3000). API keys are entered in the
 
 ## Features
 
-- **9 module types**: PDF input, text input, image input, analyze, summarize, idea generation, evaluate, decide, ask.
-- **Drag-and-drop canvas** with tldraw: place nodes, connect ports, visually build research workflows.
+### Node types (15 total)
+
+**Data sources** (no LLM required)
+- 📄 `pdf-input` — upload PDF, extract text (unpdf, no native deps)
+- 📝 `text-input` — paste raw text
+- 🖼️ `image-input` — upload image
+- 🔬 `arxiv-search` — query arXiv API, return top-K papers with abstracts
+- 🌐 `web-fetch` — download URL, strip boilerplate, extract main text
+- 📚 `library-search` — full-text search the cross-workflow library
+
+**LLM-powered functions**
+- 🔍 `analyze` — single-source 4-axis breakdown (problem / method / contribution / limitation)
+- 📋 `summarize` — multi-source synthesis with theme/gap/comparison extraction
+- 💡 `idea-gen` — generate research directions; supports multi-model "idea slots"
+- 📊 `evaluate` — multi-dimensional scoring of ideas
+- ✅ `decide` — pick a direction, output reasoning + risks + next steps
+- 💬 `ask` — free-form Q&A against any input
+- 🧭 `planner` — turn a natural-language research goal into a DAG, auto-materialised on canvas
+- 🧐 `critic` — strict structured review with per-dimension scores and concrete suggestions
+- 🔁 `refine` — self-critique → self-rewrite loop until a quality threshold is met
+- 💾 `library-save` — persist upstream output to the cross-workflow library
+
+### Platform
+
+- **Drag-and-drop canvas** with tldraw 5: place nodes, connect ports, visually build research workflows.
 - **Multi-provider LLM**: OpenAI + Anthropic, with per-node and per-idea-slot model selection.
 - **SSE streaming** for both `/api/execute` (workflow runs) and `/api/llm/stream` (direct chat).
 - **Workflow management**: create, switch, delete, import (JSON), export (JSON).
+- **Cross-workflow library**: items outlive the workflow that produced them; keyword-ranked search.
 - **File uploads**: PDF (text extraction via unpdf), text, images. Cascade-deleted when the owning node is removed.
-- **Multi-model idea generation**: each "idea slot" can use a different model/provider.
 - **Cycle detection**: the scheduler rejects cyclic graphs before execution.
 - **Abort signal**: `/api/execute` honors `request.signal` so the UI's "cancel" button actually stops in-flight LLM calls.
 
@@ -93,6 +126,9 @@ All endpoints live on the Hono server (`:3001` in dev; same port as web in prod)
 | `/api/llm/stream` | POST | Direct LLM streaming chat (SSE) |
 | `/api/export?workflowId=...` | GET | Export workflow as JSON |
 | `/api/import` | POST | Import workflow from JSON |
+| `/api/library` | GET / POST | List or create library items |
+| `/api/library/search?q=...` | GET | Keyword-ranked search across the library |
+| `/api/library/:id` | DELETE | Remove a library item |
 
 ## Environment Variables
 

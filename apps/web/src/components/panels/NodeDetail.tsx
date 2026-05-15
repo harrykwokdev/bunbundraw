@@ -4,53 +4,44 @@ import { useRef, useEffect } from 'react';
 import { getModule } from '@researchflow/shared';
 import { panelContentStyle } from '@/components/canvas/shapes/shared';
 import { ScrollableContainer } from '@/components/canvas/shapes/ScrollableContainer';
-import type { WorkflowNode } from '@/store/workflow-store';
+import { useWorkflowStore, type WorkflowNode } from '@/store/workflow-store';
 import { STATUS_CONFIG } from '@/components/canvas/shapes/shared';
-import { parseLLMOutput, type AnalyzeOutput, type SummarizeOutput, type IdeaItem, type EvaluateItem, type DecideOutput } from '@researchflow/agent-runtime/output-parser';
-import { AnalyzeResult, SummarizeResult, IdeaGenResult, EvaluateResult, DecideResult } from './ResultRenderers';
+import { parseLLMOutput, type AnalyzeOutput, type SummarizeOutput, type IdeaItem, type EvaluateItem, type DecideOutput, type CriticOutput } from '@researchflow/agent-runtime/output-parser';
+import { AnalyzeResult, SummarizeResult, IdeaGenResult, EvaluateResult, DecideResult, CriticResult } from './ResultRenderers';
 import { useSettingsStore } from '@/store/settings-store';
 import { useShallow } from 'zustand/react/shallow';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-const mdStyles: Record<string, React.CSSProperties> = {
-  h1: { fontSize: 16, fontWeight: 700, color: '#1e293b', margin: '12px 0 6px' },
-  h2: { fontSize: 14, fontWeight: 700, color: '#1e293b', margin: '10px 0 5px' },
-  h3: { fontSize: 13, fontWeight: 600, color: '#334155', margin: '8px 0 4px' },
-  p: { fontSize: 12, lineHeight: 1.7, color: '#475569', margin: '4px 0' },
-  li: { fontSize: 12, lineHeight: 1.7, color: '#475569', marginLeft: 16 },
-  code: { fontSize: 11, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', backgroundColor: '#f1f5f9', padding: '1px 4px', borderRadius: 3 },
-  pre: { fontSize: 11, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', backgroundColor: '#f1f5f9', padding: '8px 10px', borderRadius: 6, overflow: 'auto', margin: '6px 0' },
-  blockquote: { borderLeft: '3px solid #cbd5e1', paddingLeft: 10, margin: '6px 0', color: '#64748b' },
-  strong: { fontWeight: 600, color: '#1e293b' },
-};
-
 function MarkdownContent({ content }: { content: string }) {
   return (
-    <Markdown
-      remarkPlugins={[remarkGfm]}
-      components={{
-        h1: ({ children }) => <div style={mdStyles.h1}>{children}</div>,
-        h2: ({ children }) => <div style={mdStyles.h2}>{children}</div>,
-        h3: ({ children }) => <div style={mdStyles.h3}>{children}</div>,
-        p: ({ children }) => <p style={mdStyles.p}>{children}</p>,
-        li: ({ children }) => <li style={mdStyles.li}>{children}</li>,
-        code: ({ children, className }) => {
-          if (className) {
-            return <pre style={mdStyles.pre}><code>{children}</code></pre>;
-          }
-          return <code style={mdStyles.code}>{children}</code>;
-        },
-        pre: ({ children }) => <div style={mdStyles.pre}>{children}</div>,
-        blockquote: ({ children }) => <blockquote style={mdStyles.blockquote}>{children}</blockquote>,
-        strong: ({ children }) => <strong style={mdStyles.strong}>{children}</strong>,
-        ul: ({ children }) => <ul style={{ margin: '4px 0', paddingLeft: 20 }}>{children}</ul>,
-        ol: ({ children }) => <ol style={{ margin: '4px 0', paddingLeft: 20 }}>{children}</ol>,
+    <div className="rf-md">
+      <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
+    </div>
+  );
+}
+
+/** Small caps section heading — used to group config / output / errors */
+function SectionHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        fontSize: 10,
+        fontWeight: 600,
+        color: 'var(--rf-text-dim)',
+        letterSpacing: '0.06em',
+        textTransform: 'uppercase',
+        marginBottom: 8,
       }}
     >
-      {content}
-    </Markdown>
+      {children}
+    </div>
   );
+}
+
+/** Generic section wrapper with consistent spacing */
+function Section({ children, mb = 20 }: { children: React.ReactNode; mb?: number }) {
+  return <div style={{ marginBottom: mb }}>{children}</div>;
 }
 
 function useLlmConfigs() {
@@ -401,22 +392,54 @@ function DataPreview({ label, data, color }: { label: string; data: unknown; col
 }
 
 function StructuredOutput({ moduleType, outputData }: { moduleType: string; outputData: unknown }) {
-  const raw = typeof outputData === 'string' ? outputData : JSON.stringify(outputData);
-  const parsed = parseLLMOutput(raw);
-
+  // Ask is a free-form text answer (not JSON), so render the raw output as
+  // markdown directly. Running it through parseLLMOutput is harmful — any
+  // stray `{` or `[` in the markdown (e.g. `[1]` citation, `{x}` placeholder,
+  // code blocks) makes it greedily JSON.parse into a non-string object,
+  // which then gets JSON.stringify'd back into a code-looking string.
   if (moduleType === 'ask') {
-    const text = parsed ? (typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2)) : raw;
+    let answerText: string;
+    if (typeof outputData === 'string') {
+      // Some LLMs (or earlier persistence layers) may have wrapped the answer
+      // as a JSON string: `"...markdown..."`. Unwrap exactly one level if so.
+      const trimmed = outputData.trim();
+      if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+        try {
+          const unwrapped = JSON.parse(trimmed);
+          answerText = typeof unwrapped === 'string' ? unwrapped : outputData;
+        } catch {
+          answerText = outputData;
+        }
+      } else {
+        answerText = outputData;
+      }
+    } else if (outputData && typeof outputData === 'object') {
+      // Defensive: if server returned `{answer: "..."}` style wrapper, lift it.
+      const obj = outputData as Record<string, unknown>;
+      const candidate = obj.answer ?? obj.content ?? obj.text ?? obj.result;
+      answerText = typeof candidate === 'string' ? candidate : JSON.stringify(outputData, null, 2);
+    } else {
+      answerText = String(outputData ?? '');
+    }
     return (
       <div>
-        <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8', letterSpacing: '0.5px', marginBottom: 6, textTransform: 'uppercase' }}>
-          回答结果
-        </div>
-        <div style={{ padding: '6px 0' }}>
-          <MarkdownContent content={text} />
+        <SectionHeading>回答结果</SectionHeading>
+        <div
+          style={{
+            padding: '12px 14px',
+            backgroundColor: 'var(--rf-surface)',
+            border: '1px solid var(--rf-border)',
+            borderRadius: 8,
+          }}
+        >
+          <MarkdownContent content={answerText} />
         </div>
       </div>
     );
   }
+
+  const raw = typeof outputData === 'string' ? outputData : JSON.stringify(outputData);
+  const parsed = parseLLMOutput(raw);
 
   if (!parsed) {
     return <DataPreview label="输出数据" data={outputData} color="#16a34a" />;
@@ -428,13 +451,12 @@ function StructuredOutput({ moduleType, outputData }: { moduleType: string; outp
     'idea-gen': <IdeaGenResult data={parsed as IdeaItem[]} />,
     evaluate: <EvaluateResult data={parsed as EvaluateItem[]} />,
     decide: <DecideResult data={parsed as DecideOutput} />,
+    critic: <CriticResult data={parsed as CriticOutput} />,
   };
 
   return (
     <div>
-      <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8', letterSpacing: '0.5px', marginBottom: 6, textTransform: 'uppercase' }}>
-        分析结果
-      </div>
+      <SectionHeading>分析结果</SectionHeading>
       {renderMap[moduleType] || <DataPreview label="输出数据" data={outputData} color="#16a34a" />}
     </div>
   );
@@ -453,6 +475,12 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
   const isDataModule = mod?.category === 'data';
   const isFunctionModule = mod?.category === 'function';
   const isBusy = node.status === 'running' || node.status === 'uploading';
+  // Tool-style data nodes (arxiv-search, web-fetch) are produced from config,
+  // not from file uploads — they share the "run" affordance of function nodes.
+  const isToolDataNode =
+    node.type === 'arxiv-search' ||
+    node.type === 'web-fetch' ||
+    node.type === 'library-search';
 
   const handleConfigChange = (field: string, value: unknown) => {
     onUpdateConfig(node.id, { ...node.config, [field]: value });
@@ -465,61 +493,79 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
           position: 'fixed',
           top: 0,
           right: 0,
-          width: 320,
+          width: isFunctionModule ? 'var(--rf-panel-w-func)' : 'var(--rf-panel-w-data)',
           height: '100vh',
           boxSizing: 'border-box',
-          backgroundColor: '#ffffff',
-          borderLeft: '1px solid #e2e8f0',
+          backgroundColor: 'var(--rf-bg)',
+          borderLeft: '1px solid var(--rf-border)',
           zIndex: 1000,
           display: 'flex',
           flexDirection: 'column',
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        color: '#1e293b',
-        boxShadow: '-2px 0 8px rgba(0,0,0,0.04)',
+        fontFamily: 'var(--rf-font-sans)',
+        color: 'var(--rf-text)',
+        boxShadow: 'var(--rf-shadow-lg)',
       }}
     >
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
-          padding: '12px 14px',
-          borderBottom: `2px solid ${mod?.color ?? '#6366f1'}`,
+          gap: 10,
+          padding: '14px 18px',
           flexShrink: 0,
+          borderBottom: '1px solid var(--rf-border)',
         }}
       >
-        <span style={{ fontSize: 18 }}>{mod?.icon ?? '📦'}</span>
-        <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: '#1e293b' }}>
+        {/* Module accent dot */}
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            backgroundColor: mod?.color ?? 'var(--rf-info)',
+            flexShrink: 0,
+          }}
+        />
+        <span style={{ fontSize: 15, lineHeight: 1, flexShrink: 0 }}>{mod?.icon ?? '📦'}</span>
+        <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: 'var(--rf-text)' }}>
           {mod?.label ?? node.type}
         </span>
         <span
           style={{
-            fontSize: 9,
-            padding: '2px 8px',
-            borderRadius: 4,
-            backgroundColor: statusCfg.bgColor,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 11,
+            padding: '3px 9px',
+            borderRadius: 999,
+            backgroundColor: statusCfg.bg,
             color: statusCfg.color,
-            fontWeight: 600,
+            fontWeight: 500,
           }}
         >
+          <span className={statusCfg.dotClass} />
           {statusCfg.label}
         </span>
         <button
           onClick={onClose}
+          aria-label="关闭"
           style={{
-            background: '#f1f5f9',
+            background: 'transparent',
             border: 'none',
-            color: '#64748b',
-            width: 24,
-            height: 24,
+            color: 'var(--rf-text-muted)',
+            width: 26,
+            height: 26,
             borderRadius: 6,
             cursor: 'pointer',
-            fontSize: 14,
+            fontSize: 16,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             fontFamily: 'inherit',
+            transition: 'background-color var(--rf-duration) var(--rf-ease)',
           }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--rf-surface)'; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
         >
           ×
         </button>
@@ -530,9 +576,9 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
           <div
             style={{
               fontSize: 12,
-              color: '#64748b',
-              lineHeight: 1.5,
-              marginBottom: 14,
+              color: 'var(--rf-text-muted)',
+              lineHeight: 1.55,
+              marginBottom: 18,
             }}
           >
             {mod.description}
@@ -547,20 +593,9 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
         )}
 
         {mod?.configurable && mod.configurable.length > 0 && node.type !== 'idea-gen' && (
-          <div style={{ marginBottom: 14 }}>
-            <div
-              style={{
-                fontSize: 10,
-                fontWeight: 600,
-                color: '#94a3b8',
-                letterSpacing: '0.5px',
-                marginBottom: 8,
-                textTransform: 'uppercase',
-              }}
-            >
-              配置
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <Section>
+            <SectionHeading>配置</SectionHeading>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {mod.configurable.map((opt) => {
                 const currentValue = node.config[opt.field] ?? opt.default ?? '';
                 return (
@@ -569,55 +604,85 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
                       style={{
                         display: 'block',
                         fontSize: 11,
-                        color: '#64748b',
-                        marginBottom: 3,
+                        color: 'var(--rf-text-muted)',
+                        marginBottom: 4,
                         fontWeight: 500,
                       }}
                     >
                       {opt.label}
                     </label>
-                    <input
-                      type={opt.type === 'number' ? 'number' : 'text'}
-                      value={String(currentValue)}
-                      onChange={(e) =>
-                        handleConfigChange(
-                          opt.field,
-                          opt.type === 'number' ? Number(e.target.value) : e.target.value
-                        )
-                      }
-                      style={{
-                        width: '100%',
-                        padding: '6px 8px',
-                        borderRadius: 6,
-                        backgroundColor: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        color: '#1e293b',
-                        fontSize: 12,
-                        fontFamily: 'inherit',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
+                    {opt.type === 'select' ? (
+                      <select
+                        value={String(currentValue)}
+                        onChange={(e) => handleConfigChange(opt.field, e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          backgroundColor: 'var(--rf-surface)',
+                          border: '1px solid var(--rf-border)',
+                          color: 'var(--rf-text)',
+                          fontSize: 12,
+                          fontFamily: 'inherit',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {(opt.options ?? []).map((o) => (
+                          <option key={String(o.value)} value={String(o.value)}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={opt.type === 'number' ? 'number' : 'text'}
+                        value={String(currentValue)}
+                        onChange={(e) =>
+                          handleConfigChange(
+                            opt.field,
+                            opt.type === 'number' ? Number(e.target.value) : e.target.value
+                          )
+                        }
+                        style={{
+                          width: '100%',
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          backgroundColor: 'var(--rf-surface)',
+                          border: '1px solid var(--rf-border)',
+                          color: 'var(--rf-text)',
+                          fontSize: 12,
+                          fontFamily: 'inherit',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                          transition: 'border-color var(--rf-duration) var(--rf-ease)',
+                        }}
+                        onFocus={(e) => { (e.currentTarget as HTMLElement).style.borderColor = mod?.color ?? 'var(--rf-info)'; }}
+                        onBlur={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--rf-border)'; }}
+                      />
+                    )}
                   </div>
                 );
               })}
             </div>
-          </div>
+          </Section>
         )}
 
         {node.errorMessage && (
           <div
             style={{
-              padding: '8px 10px',
+              padding: '10px 12px',
               borderRadius: 6,
-              backgroundColor: '#fef2f2',
-              border: '1px solid #fecaca',
-              color: '#dc2626',
-              fontSize: 11,
-              lineHeight: 1.5,
-              marginBottom: 12,
+              backgroundColor: 'var(--rf-error-bg)',
+              border: '1px solid rgba(239, 68, 68, 0.25)',
+              color: 'var(--rf-error)',
+              fontSize: 12,
+              lineHeight: 1.55,
+              marginBottom: 18,
             }}
           >
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>执行失败</div>
             {node.errorMessage}
           </div>
         )}
@@ -636,14 +701,12 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
           } catch {}
           if (!pdfUrl) return null;
           return (
-            <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8', letterSpacing: '0.5px', marginBottom: 6, textTransform: 'uppercase' }}>
-                PDF 预览
-              </div>
-              <div style={{ borderRadius: 8, border: '1px solid #e2e8f0', overflow: 'hidden', backgroundColor: '#f8fafc' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderBottom: '1px solid #f1f5f9' }}>
+            <Section>
+              <SectionHeading>PDF 预览</SectionHeading>
+              <div style={{ borderRadius: 8, border: '1px solid var(--rf-border)', overflow: 'hidden', backgroundColor: 'var(--rf-surface)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderBottom: '1px solid var(--rf-border)' }}>
                   <span style={{ fontSize: 14 }}>📄</span>
-                  <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span style={{ flex: 1, fontSize: 12, fontWeight: 600, color: 'var(--rf-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {pdfFileName}
                   </span>
                   <button
@@ -651,37 +714,32 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
                     style={{
                       padding: '4px 10px',
                       borderRadius: 6,
-                      border: '1px solid #3b82f620',
-                      backgroundColor: '#eff6ff',
-                      color: '#2563eb',
-                      fontSize: 10,
-                      fontWeight: 600,
+                      border: '1px solid var(--rf-border)',
+                      backgroundColor: 'var(--rf-bg)',
+                      color: 'var(--rf-text-muted)',
+                      fontSize: 11,
+                      fontWeight: 500,
                       cursor: 'pointer',
                       fontFamily: 'inherit',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 3,
                     }}
                   >
-                    ↗ 新窗口打开
+                    新窗口打开 ↗
                   </button>
                 </div>
                 <iframe
                   src={pdfUrl}
-                  style={{ width: '100%', height: 400, border: 'none', display: 'block' }}
+                  style={{ width: '100%', height: 420, border: 'none', display: 'block', backgroundColor: 'var(--rf-bg)' }}
                 />
                 {pdfTextPreview && (
-                  <div style={{ padding: '8px 10px', borderTop: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 9, fontWeight: 600, color: '#94a3b8', marginBottom: 3, textTransform: 'uppercase' }}>
-                      文本预览
-                    </div>
-                    <div style={{ fontSize: 10, lineHeight: 1.5, color: '#475569', wordBreak: 'break-all', maxHeight: 120, overflow: 'auto' }}>
+                  <div style={{ padding: '10px 12px', borderTop: '1px solid var(--rf-border)' }}>
+                    <SectionHeading>文本预览</SectionHeading>
+                    <div style={{ fontSize: 11, lineHeight: 1.55, color: 'var(--rf-text-muted)', wordBreak: 'break-word', maxHeight: 140, overflow: 'auto' }}>
                       {pdfTextPreview}
                     </div>
                   </div>
                 )}
               </div>
-            </div>
+            </Section>
           );
         })()}
 
@@ -692,35 +750,48 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
         )}
 
         {isFunctionModule && (node.status === 'running' || node.status === 'queued') && (
-          <div style={{ padding: '16px 0', textAlign: 'center' }}>
-            <div style={{ color: '#2563eb', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-              {node.status === 'queued' ? '⏳ 排队中...' : '⏳ 运行中...'}
-            </div>
-            {node.outputData != null && (
-              <div style={{
-                textAlign: 'left',
-                maxHeight: 200,
-                overflow: 'auto',
-                padding: '10px 12px',
-                borderRadius: 6,
-                backgroundColor: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                fontSize: 11,
-                lineHeight: 1.6,
-                color: '#475569',
-                wordBreak: 'break-all',
-                whiteSpace: 'pre-wrap',
-              }}>
+          <Section>
+            <SectionHeading>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span className="rf-dot rf-dot--running" />
+                {node.status === 'queued' ? '排队中' : '实时输出'}
+              </span>
+            </SectionHeading>
+            {node.outputData != null ? (
+              <div
+                style={{
+                  maxHeight: 320,
+                  overflow: 'auto',
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  backgroundColor: 'var(--rf-surface)',
+                  border: '1px solid var(--rf-border)',
+                }}
+              >
                 {typeof node.outputData === 'string'
                   ? <MarkdownContent content={node.outputData} />
-                  : JSON.stringify(node.outputData, null, 2)}
+                  : <pre style={{ margin: 0, fontFamily: 'var(--rf-font-mono)', fontSize: 11 }}>{JSON.stringify(node.outputData, null, 2)}</pre>}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--rf-text-muted)' }}>
+                等待模型响应…
               </div>
             )}
-          </div>
+          </Section>
         )}
 
         {isFunctionModule && (!node.outputData || (node.status !== 'done' && node.status !== 'running' && node.status !== 'queued')) && !node.errorMessage && (
-          <div style={{ padding: '20px 0', textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>
+          <div
+            style={{
+              padding: '28px 16px',
+              textAlign: 'center',
+              color: 'var(--rf-text-dim)',
+              fontSize: 12,
+              border: '1px dashed var(--rf-border)',
+              borderRadius: 8,
+              backgroundColor: 'var(--rf-surface)',
+            }}
+          >
             点击下方「运行」按钮执行分析
           </div>
         )}
@@ -728,31 +799,34 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
 
       <div
         style={{
-          padding: '12px 14px',
-          borderTop: '1px solid #f1f5f9',
+          padding: '14px 18px',
+          borderTop: '1px solid var(--rf-border)',
           flexShrink: 0,
         }}
       >
-        {isDataModule ? (
+        {isDataModule && !isToolDataNode ? (
           <label
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 6,
               width: '100%',
-              padding: '8px 16px',
+              padding: '10px 16px',
               borderRadius: 8,
-              backgroundColor: isBusy ? '#f5f3ff' : (mod?.color ?? '#3b82f6'),
-              color: isBusy ? '#8b5cf6' : '#ffffff',
-              border: 'none',
-              fontSize: 12,
-              fontWeight: 600,
+              backgroundColor: isBusy ? 'var(--rf-surface)' : (mod?.color ?? 'var(--rf-info)'),
+              color: isBusy ? 'var(--rf-text-muted)' : '#ffffff',
+              border: isBusy ? '1px solid var(--rf-border)' : '1px solid transparent',
+              fontSize: 13,
+              fontWeight: 500,
               cursor: isBusy ? 'not-allowed' : 'pointer',
               fontFamily: 'inherit',
-              opacity: isBusy ? 0.6 : 1,
+              transition: 'opacity var(--rf-duration) var(--rf-ease), transform var(--rf-duration) var(--rf-ease)',
             }}
+            onMouseEnter={(e) => { if (!isBusy) (e.currentTarget as HTMLElement).style.opacity = '0.92'; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.opacity = '1'; }}
           >
-            {node.status === 'uploading' ? '⏳ 上传中...' : '📎 上传文件'}
+            {node.status === 'uploading' ? '上传中…' : '选择文件上传'}
             <input
               type="file"
               accept=".pdf,.txt,.md,.csv"
@@ -766,8 +840,14 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
                   const formData = new FormData();
                   formData.append('file', file);
                   formData.append('nodeId', node.id);
+                  const wid = useWorkflowStore.getState().workflowId;
+                  if (wid) formData.append('workflowId', wid);
+                  formData.append('nodeType', node.type);
                   const res = await fetch('/api/upload', { method: 'POST', body: formData });
-                  if (!res.ok) throw new Error('Upload failed');
+                  if (!res.ok) {
+                    const errBody = await res.json().catch(() => ({ error: 'Upload failed' }));
+                    throw new Error(errBody.error || 'Upload failed');
+                  }
                   const data = await res.json();
                   updateNodeProps(node.id, {
                     inputData: { fileName: file.name, fileId: data.id, textPreview: data.textPreview, content: data.extractedText || data.textPreview || '' },
@@ -788,19 +868,37 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
             disabled={node.status === 'running'}
             style={{
               width: '100%',
-              padding: '8px 16px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              padding: '10px 16px',
               borderRadius: 8,
-              backgroundColor: node.status === 'running' ? '#dbeafe' : (mod?.color ?? '#3b82f6'),
-              color: node.status === 'running' ? '#2563eb' : '#ffffff',
-              border: 'none',
-              fontSize: 12,
-              fontWeight: 600,
+              backgroundColor: node.status === 'running' ? 'var(--rf-surface)' : (mod?.color ?? 'var(--rf-info)'),
+              color: node.status === 'running' ? 'var(--rf-info)' : '#ffffff',
+              border: node.status === 'running' ? '1px solid var(--rf-border)' : '1px solid transparent',
+              fontSize: 13,
+              fontWeight: 500,
               cursor: node.status === 'running' ? 'not-allowed' : 'pointer',
               fontFamily: 'inherit',
-              opacity: node.status === 'running' ? 0.6 : 1,
+              transition: 'opacity var(--rf-duration) var(--rf-ease)',
             }}
+            onMouseEnter={(e) => { if (node.status !== 'running') (e.currentTarget as HTMLElement).style.opacity = '0.92'; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.opacity = '1'; }}
           >
-            {node.status === 'running' ? '⏳ 运行中...' : '▶ 运行'}
+            {node.status === 'running' ? (
+              <>
+                <span className="rf-dot rf-dot--running" />
+                运行中…
+              </>
+            ) : (
+              <>
+                <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor" aria-hidden="true">
+                  <path d="M2 1.5 L9 5.5 L2 9.5 Z" />
+                </svg>
+                运行
+              </>
+            )}
           </button>
         )}
       </div>

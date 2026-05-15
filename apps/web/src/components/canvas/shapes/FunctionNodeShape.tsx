@@ -10,7 +10,7 @@ import {
 } from 'tldraw';
 import { getModule } from '@researchflow/shared';
 import { canConnect } from '@researchflow/shared';
-import { STATUS_CONFIG, getNodeColors, nodeContentStyle } from './shared';
+import { STATUS_CONFIG, getNodeColors, hexToLightTint, nodeContentStyle } from './shared';
 import { useWorkflowStore } from '@/store/workflow-store';
 import { useSettingsStore } from '@/store/settings-store';
 import { parseLLMOutput, getOutputSummary } from '@researchflow/agent-runtime/output-parser';
@@ -129,10 +129,12 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
 
     let content: React.ReactNode;
     if (status === 'running' || status === 'queued') {
-      let runningLabel = status === 'queued' ? '排队中...' : '运行中...';
-      if (status === 'running' && currentSlot) {
-        runningLabel = `生成中 ${currentSlot}...`;
-      }
+      const runningLabel =
+        status === 'queued'
+          ? '排队中'
+          : currentSlot
+            ? `生成中 ${currentSlot}`
+            : '生成中';
       let streamPreview = '';
       try {
         if (status === 'running' && outputData) {
@@ -146,20 +148,18 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
           }
         }
       } catch {}
-      content = streamPreview ? (
+      content = (
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4, color: '#2563eb' }}>
-            <span style={{ fontSize: 10 }}>⏳</span> <span style={{ fontSize: 10 }}>{runningLabel}</span>
+          <div style={{ fontSize: 10, color: 'var(--rf-info)', fontWeight: 500, marginBottom: streamPreview ? 4 : 0 }}>
+            {runningLabel}
           </div>
-          <div style={{ wordBreak: 'break-all', color: '#475569' }}>{streamPreview}</div>
-        </div>
-      ) : (
-        <div style={{ color: '#2563eb', display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span>⏳</span> {runningLabel}
+          {streamPreview && (
+            <div style={{ color: 'var(--rf-text-muted)', wordBreak: 'break-word' }}>{streamPreview}</div>
+          )}
         </div>
       );
     } else if (status === 'error' && errorMessage) {
-      content = <div style={{ color: '#dc2626' }}>{errorMessage}</div>;
+      content = <div style={{ color: 'var(--rf-error)', fontSize: 11 }}>{errorMessage}</div>;
     } else if (status === 'done' && outputData) {
       let previewText = '';
       try {
@@ -171,6 +171,18 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
           } catch {
             previewText = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
           }
+          // Canvas previews are read-at-a-glance — strip markdown noise so the
+          // user sees clean prose. Full markdown is rendered in the side panel.
+          previewText = previewText
+            .replace(/^#{1,6}\s+/gm, '')
+            .replace(/\*\*(.+?)\*\*/g, '$1')
+            .replace(/\*(.+?)\*/g, '$1')
+            .replace(/`([^`]+)`/g, '$1')
+            .replace(/^\s*[-*+]\s+/gm, '')
+            .replace(/^\s*\d+\.\s+/gm, '')
+            .replace(/\[(.+?)\]\(.+?\)/g, '$1')
+            .replace(/\n{2,}/g, '\n')
+            .trim();
         } else {
           const parsed = parseLLMOutput(raw);
           if (parsed) {
@@ -183,14 +195,20 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
       } catch {
         previewText = typeof outputData === 'string' ? outputData : JSON.stringify(outputData);
       }
-      content = <div style={{ wordBreak: 'break-all' }}>{previewText}</div>;
+      content = <div style={{ wordBreak: 'break-word', color: 'var(--rf-text)', whiteSpace: 'pre-wrap' }}>{previewText}</div>;
     } else {
-      content = <div style={{ color: '#94a3b8', fontStyle: 'italic' }}>{moduleDescription || '等待连线数据'}</div>;
+      content = (
+        <div style={{ color: 'var(--rf-text-dim)', fontSize: 11 }}>
+          {moduleDescription || '等待连线数据'}
+        </div>
+      );
     }
 
     const isSelected = this.editor.getSelectedShapeIds().includes(
       shape.id as unknown as import('tldraw').TLShapeId
     );
+    const isRunning = status === 'running' || status === 'queued';
+    const isError = status === 'error';
 
     return (
       <HTMLContainer>
@@ -198,16 +216,19 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
           style={{
             width: w,
             height: h,
-            borderRadius: 10,
+            borderRadius: 8,
             overflow: 'visible',
-            backgroundColor: colors.bg,
-            border: `1.5px solid ${isSelected ? '#3b82f6' : '#e2e8f0'}`,
+            backgroundColor: 'var(--rf-bg)',
+            border: `1px solid ${isSelected ? colors.header : isError ? 'var(--rf-error)' : 'var(--rf-border)'}`,
+            // accent left bar — keeps modules visually identifiable without tinting the body
+            borderLeft: `3px solid ${isError ? 'var(--rf-error)' : colors.header}`,
+            boxShadow: isSelected ? 'var(--rf-shadow-md)' : 'var(--rf-shadow-sm)',
             display: 'flex',
             flexDirection: 'column',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontFamily: 'var(--rf-font-sans)',
             pointerEvents: 'all',
             position: 'relative',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+            transition: 'box-shadow var(--rf-duration) var(--rf-ease), border-color var(--rf-duration) var(--rf-ease)',
           }}
           onPointerDown={(e) => {
             const store = useWorkflowStore.getState();
@@ -237,50 +258,64 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
-              padding: '6px 10px',
-              borderBottom: `2px solid ${colors.header}`,
-              color: '#1e293b',
-              fontSize: 12,
-              fontWeight: 600,
-              minHeight: 30,
+              gap: 8,
+              padding: '8px 12px',
+              minHeight: 36,
               flexShrink: 0,
+              borderBottom: '1px solid var(--rf-border)',
+              // Header gets a very soft module tint so different function nodes
+              // are visually distinguishable at a glance without shouting.
+              backgroundColor: hexToLightTint(colors.header, 0.93),
+              borderRadius: '5px 8px 0 0',
             }}
           >
-            <span style={{ fontSize: 14 }}>{moduleIcon}</span>
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {moduleLabel}
+            {/* Icon chip — a slightly stronger tint behind the emoji to anchor the eye */}
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 22,
+                height: 22,
+                borderRadius: 5,
+                backgroundColor: hexToLightTint(colors.header, 0.82),
+                fontSize: 13,
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              {moduleIcon}
             </span>
             <span
               style={{
-                fontSize: 9,
-                padding: '1px 6px',
-                borderRadius: 4,
-                backgroundColor: '#f1f5f9',
-                color: '#64748b',
-                fontWeight: 500,
-                maxWidth: 100,
+                flex: 1,
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--rf-text)',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
             >
-              {providerInfo || 'Fn'}
+              {moduleLabel}
             </span>
-            {status !== 'idle' && (
+            {providerInfo && (
               <span
+                title={providerInfo}
                 style={{
-                  fontSize: 9,
-                  padding: '1px 6px',
-                  borderRadius: 4,
-                  backgroundColor: statusCfg.bgColor,
-                  color: statusCfg.color,
-                  fontWeight: 600,
+                  fontSize: 10,
+                  color: 'var(--rf-text-dim)',
+                  fontWeight: 500,
+                  maxWidth: 110,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                {statusCfg.label}
+                {providerInfo}
               </span>
             )}
+            <span className={statusCfg.dotClass} title={statusCfg.label} />
           </div>
 
           {(() => {
@@ -291,15 +326,23 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
 
             if (configs.length === 0) {
               return (
-                <div style={{ padding: '4px 10px', flexShrink: 0, fontSize: 10, color: '#f59e0b', fontStyle: 'italic' }}>
-                  请先在设置中添加模型配置
+                <div
+                  style={{
+                    padding: '6px 12px',
+                    flexShrink: 0,
+                    fontSize: 10,
+                    color: 'var(--rf-warning)',
+                    borderBottom: '1px solid var(--rf-border)',
+                  }}
+                >
+                  需在「设置」中添加 LLM 配置
                 </div>
               );
             }
 
             return (
               <div
-                style={{ padding: '3px 10px', flexShrink: 0 }}
+                style={{ padding: '6px 12px', flexShrink: 0, borderBottom: '1px solid var(--rf-border)' }}
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <select
@@ -317,59 +360,62 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     width: '100%',
-                    padding: '3px 6px',
+                    padding: '4px 22px 4px 8px',
                     borderRadius: 4,
-                    border: `1px solid ${selectedId ? colors.header + '30' : '#fbbf2460'}`,
-                    backgroundColor: selectedId ? colors.bg : '#fffbeb',
-                    color: selectedId ? '#475569' : '#b45309',
-                    fontSize: 10,
-                    fontFamily: 'system-ui, -apple-system, sans-serif',
+                    border: '1px solid var(--rf-border)',
+                    backgroundColor: 'var(--rf-surface)',
+                    color: selectedId ? 'var(--rf-text)' : 'var(--rf-text-dim)',
+                    fontSize: 11,
+                    fontFamily: 'var(--rf-font-sans)',
                     outline: 'none',
                     cursor: 'pointer',
                     appearance: 'none',
                     WebkitAppearance: 'none',
-                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='${selectedId ? encodeURIComponent(colors.header) : '%23b45309'}'/%3E%3C/svg%3E")`,
+                    backgroundImage:
+                      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394a3b8'/%3E%3C/svg%3E\")",
                     backgroundRepeat: 'no-repeat',
-                    backgroundPosition: 'right 6px center',
-                    paddingRight: 20,
+                    backgroundPosition: 'right 7px center',
                     boxSizing: 'border-box',
-                    fontWeight: 500,
                   }}
                 >
-                  <option value="">选择模型...</option>
+                  <option value="">选择模型…</option>
                   {configs.map((c) => {
                     const label = c.provider === 'anthropic' ? 'Claude' : c.provider;
-                    return <option key={c.id} value={c.id}>{label}/{c.model}</option>;
+                    return <option key={c.id} value={c.id}>{label} · {c.model}</option>;
                   })}
                 </select>
               </div>
             );
           })()}
 
-          <ScrollableContainer
-            contentStyle={nodeContentStyle()}
-          >
+          <ScrollableContainer contentStyle={nodeContentStyle()}>
             {content}
           </ScrollableContainer>
+
+          {isRunning && <div className="rf-progress-bar" />}
 
           <div
             data-port={shape.id}
             data-side="left"
+            title="输入端口"
             style={{
               position: 'absolute',
-              left: -8.75,
+              left: -7,
               top: '50%',
               transform: 'translateY(-50%)',
-              width: 16,
-              height: 16,
+              width: 12,
+              height: 12,
               boxSizing: 'border-box',
               borderRadius: '50%',
-              backgroundColor: colors.header,
-              border: '2px solid #ffffff',
+              backgroundColor: 'var(--rf-bg)',
+              border: `2px solid ${colors.header}`,
               cursor: 'crosshair',
               zIndex: 10,
-              boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+              boxShadow: 'var(--rf-shadow-sm)',
+              transition: 'transform var(--rf-duration) var(--rf-ease)',
             }}
+            onPointerOver={(e) => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-50%) scale(1.25)'; }}
+            onPointerOut={(e) => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-50%) scale(1)'; }}
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
@@ -398,21 +444,25 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
             <div
               data-port={shape.id}
               data-side="right"
+              title="输出端口"
               style={{
                 position: 'absolute',
-                right: -8.75,
+                right: -7,
                 top: '50%',
                 transform: 'translateY(-50%)',
-                width: 16,
-                height: 16,
+                width: 12,
+                height: 12,
                 boxSizing: 'border-box',
                 borderRadius: '50%',
                 backgroundColor: colors.header,
-                border: '2px solid #ffffff',
+                border: '2px solid var(--rf-bg)',
                 cursor: 'crosshair',
                 zIndex: 10,
-                boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+                boxShadow: 'var(--rf-shadow-sm)',
+                transition: 'transform var(--rf-duration) var(--rf-ease)',
               }}
+              onPointerOver={(e) => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-50%) scale(1.25)'; }}
+              onPointerOut={(e) => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-50%) scale(1)'; }}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 e.preventDefault();

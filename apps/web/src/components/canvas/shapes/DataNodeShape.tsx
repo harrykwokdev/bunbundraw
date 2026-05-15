@@ -9,7 +9,7 @@ import {
   resizeBox,
 } from 'tldraw';
 import { getModule } from '@researchflow/shared';
-import { STATUS_CONFIG, getNodeColors, nodeContentStyle } from './shared';
+import { STATUS_CONFIG, getNodeColors, hexToLightTint, nodeContentStyle } from './shared';
 import { useWorkflowStore } from '@/store/workflow-store';
 import { ScrollableContainer } from './ScrollableContainer';
 
@@ -139,6 +139,27 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
 
     const isTextInput = moduleType === 'text-input';
     const isPdfInput = moduleType === 'pdf-input';
+    // Tool data nodes (arxiv-search, web-fetch) are produced from config —
+    // they don't have a file upload affordance on the canvas.
+    const isToolDataNode =
+      moduleType === 'arxiv-search' ||
+      moduleType === 'web-fetch' ||
+      moduleType === 'library-search';
+    let toolConfigSummary = '';
+    if (isToolDataNode) {
+      try {
+        const cfg = shape.props.config ? JSON.parse(shape.props.config) : {};
+        if (moduleType === 'arxiv-search') {
+          toolConfigSummary = cfg.query ? `🔎 ${cfg.query}` : '点击右侧面板设置关键词';
+        } else if (moduleType === 'web-fetch') {
+          toolConfigSummary = cfg.url ? `🔗 ${cfg.url}` : '点击右侧面板设置 URL';
+        } else if (moduleType === 'library-search') {
+          toolConfigSummary = cfg.query ? `📚 ${cfg.query}` : '点击右侧面板设置关键词';
+        }
+      } catch {
+        toolConfigSummary = '点击右侧面板配置';
+      }
+    }
 
     let pdfUrl: string | null = null;
     let pdfFileName = '';
@@ -185,8 +206,17 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
         const formData = new FormData();
         formData.append('file', file);
         formData.append('nodeId', shape.id);
+        // Send workflow + node type so the server can upsert the parent `nodes`
+        // row before inserting `files` — avoids FK failure when uploading
+        // immediately after dropping a fresh node.
+        const wid = useWorkflowStore.getState().workflowId;
+        if (wid) formData.append('workflowId', wid);
+        formData.append('nodeType', moduleType);
         const res = await fetch('/api/upload', { method: 'POST', body: formData });
-        if (!res.ok) throw new Error('Upload failed');
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({ error: 'Upload failed' }));
+          throw new Error(errBody.error || 'Upload failed');
+        }
         const data = await res.json();
         editor.updateShape({
           id: shape.id,
@@ -220,22 +250,27 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
       shape.id as unknown as import('tldraw').TLShapeId
     );
 
+    const isError = status === 'error';
+    const isRunning = status === 'uploading';
+
     return (
       <HTMLContainer>
         <div
           style={{
             width: w,
             height: h,
-            borderRadius: 10,
+            borderRadius: 8,
             overflow: 'visible',
-            backgroundColor: colors.bg,
-            border: `1.5px solid ${isSelected ? '#3b82f6' : '#e2e8f0'}`,
+            backgroundColor: 'var(--rf-bg)',
+            border: `1px solid ${isSelected ? colors.header : isError ? 'var(--rf-error)' : 'var(--rf-border)'}`,
+            borderLeft: `3px solid ${isError ? 'var(--rf-error)' : colors.header}`,
+            boxShadow: isSelected ? 'var(--rf-shadow-md)' : 'var(--rf-shadow-sm)',
             display: 'flex',
             flexDirection: 'column',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontFamily: 'var(--rf-font-sans)',
             pointerEvents: 'all',
             position: 'relative',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+            transition: 'box-shadow var(--rf-duration) var(--rf-ease), border-color var(--rf-duration) var(--rf-ease)',
           }}
           onPointerDown={(e) => {
             const store = useWorkflowStore.getState();
@@ -250,46 +285,45 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
-              padding: '6px 10px',
-              borderBottom: `2px solid ${colors.header}`,
-              color: '#1e293b',
-              fontSize: 12,
-              fontWeight: 600,
-              minHeight: 30,
+              gap: 8,
+              padding: '8px 12px',
+              minHeight: 36,
               flexShrink: 0,
+              borderBottom: '1px solid var(--rf-border)',
+              backgroundColor: hexToLightTint(colors.header, 0.93),
+              borderRadius: '5px 8px 0 0',
             }}
           >
-            <span style={{ fontSize: 14 }}>{moduleIcon}</span>
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {moduleLabel}
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 22,
+                height: 22,
+                borderRadius: 5,
+                backgroundColor: hexToLightTint(colors.header, 0.82),
+                fontSize: 13,
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              {moduleIcon}
             </span>
             <span
               style={{
-                fontSize: 9,
-                padding: '1px 6px',
-                borderRadius: 4,
-                backgroundColor: '#f1f5f9',
-                color: '#64748b',
-                fontWeight: 500,
+                flex: 1,
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--rf-text)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
               }}
             >
-              Data
+              {moduleLabel}
             </span>
-            {status !== 'idle' && (
-              <span
-                style={{
-                  fontSize: 9,
-                  padding: '1px 6px',
-                  borderRadius: 4,
-                  backgroundColor: statusCfg.bgColor,
-                  color: statusCfg.color,
-                  fontWeight: 600,
-                }}
-              >
-                {statusCfg.label}
-              </span>
-            )}
+            <span className={statusCfg.dotClass} title={statusCfg.label} />
           </div>
 
           {isTextInput ? (
@@ -420,6 +454,8 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                       borderRadius: 4,
                     }}
                   />
+                ) : isToolDataNode && !previewText ? (
+                  <div style={{ color: '#475569', wordBreak: 'break-all' }}>{toolConfigSummary}</div>
                 ) : previewText ? (
                   <div style={{ wordBreak: 'break-all' }}>{previewText}</div>
                 ) : (
@@ -427,69 +463,77 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                 )}
               </ScrollableContainer>
 
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '4px 10px',
-                  gap: 6,
-                  borderTop: '1px solid #f1f5f9',
-                  flexShrink: 0,
-                  minHeight: 28,
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <label
+              {!isToolDataNode && (
+                <div
                   style={{
-                    flex: 1,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '2px 8px',
-                    borderRadius: 6,
-                    backgroundColor: isUploading ? '#f5f3ff' : '#f8fafc',
-                    color: isUploading ? '#8b5cf6' : '#475569',
-                    border: '1px solid #e2e8f0',
-                    fontSize: 10,
-                    cursor: isUploading ? 'not-allowed' : 'pointer',
-                    fontWeight: 600,
+                    padding: '4px 10px',
+                    gap: 6,
+                    borderTop: '1px solid #f1f5f9',
+                    flexShrink: 0,
+                    minHeight: 28,
                   }}
                   onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  {uploadLabel}
-                  <input
-                    type="file"
-                    accept={acceptTypes}
-                    style={{ display: 'none' }}
-                    onChange={handleFileUpload}
-                    disabled={isUploading}
+                  <label
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '2px 8px',
+                      borderRadius: 6,
+                      backgroundColor: isUploading ? '#f5f3ff' : '#f8fafc',
+                      color: isUploading ? '#8b5cf6' : '#475569',
+                      border: '1px solid #e2e8f0',
+                      fontSize: 10,
+                      cursor: isUploading ? 'not-allowed' : 'pointer',
+                      fontWeight: 600,
+                    }}
                     onPointerDown={(e) => e.stopPropagation()}
-                  />
-                </label>
-              </div>
+                  >
+                    {uploadLabel}
+                    <input
+                      type="file"
+                      accept={acceptTypes}
+                      style={{ display: 'none' }}
+                      onChange={handleFileUpload}
+                      disabled={isUploading}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    />
+                  </label>
+                </div>
+              )}
             </>
           )}
+
+          {isRunning && <div className="rf-progress-bar" />}
 
           <div
             data-port={shape.id}
             data-side="right"
+            title="输出端口"
             style={{
               position: 'absolute',
-              right: -8.75,
+              right: -7,
               top: '50%',
               transform: 'translateY(-50%)',
-              width: 16,
-              height: 16,
+              width: 12,
+              height: 12,
               boxSizing: 'border-box',
               borderRadius: '50%',
               backgroundColor: colors.header,
-              border: '2px solid #ffffff',
+              border: '2px solid var(--rf-bg)',
               cursor: 'crosshair',
               zIndex: 10,
-              boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+              boxShadow: 'var(--rf-shadow-sm)',
+              transition: 'transform var(--rf-duration) var(--rf-ease)',
             }}
+            onPointerOver={(e) => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-50%) scale(1.25)'; }}
+            onPointerOut={(e) => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-50%) scale(1)'; }}
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();

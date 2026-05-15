@@ -8,17 +8,31 @@ import { evaluateNode } from "./nodes/evaluate";
 import { decideNode } from "./nodes/decide";
 import { askNode } from "./nodes/ask";
 import { ideaGenNode } from "./nodes/idea-gen";
+import { arxivSearchNode } from "./nodes/arxiv-search";
+import { webFetchNode } from "./nodes/web-fetch";
+import { plannerNode } from "./nodes/planner";
+import { librarySaveNode } from "./nodes/library-save";
+import { librarySearchNode } from "./nodes/library-search";
+import { criticNode } from "./nodes/critic";
+import { refineNode } from "./nodes/refine";
 
 const ALL: NodeExecutor[] = [
   textInputNode,
   imageInputNode,
   pdfInputNode,
+  arxivSearchNode,
+  webFetchNode,
   analyzeNode,
   summarizeNode,
   evaluateNode,
   decideNode,
   askNode,
   ideaGenNode,
+  plannerNode,
+  librarySaveNode,
+  librarySearchNode,
+  criticNode,
+  refineNode,
 ];
 
 export const NODE_REGISTRY: ReadonlyMap<string, NodeExecutor> = new Map(

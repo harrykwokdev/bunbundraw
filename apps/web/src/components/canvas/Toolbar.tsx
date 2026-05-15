@@ -2,51 +2,80 @@
 
 import { getModulesByCategory } from '@researchflow/shared';
 import type { ModuleDefinition } from '@researchflow/shared';
-import { hexToLightTint } from './shapes/shared';
 
 interface ToolbarProps {
   onAddNode: (moduleType: string, shapeType: string) => void;
 }
 
 function ModuleButton({ mod, shapeType }: { mod: ModuleDefinition; shapeType: string }) {
-  const lightBg = hexToLightTint(mod.color, 0.90);
+  const tooltip = `${mod.label} — ${mod.description}`;
 
   return (
     <div
       draggable
       onDragStart={(e) => {
-        e.dataTransfer.setData('application/researchflow-module', JSON.stringify({
-          moduleType: mod.type,
-          shapeType,
-          color: mod.color,
-        }));
+        e.dataTransfer.setData(
+          'application/researchflow-module',
+          JSON.stringify({
+            moduleType: mod.type,
+            shapeType,
+            color: mod.color,
+          }),
+        );
         e.dataTransfer.effectAllowed = 'copy';
       }}
+      title={tooltip}
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: 8,
+        gap: 9,
         padding: '6px 10px',
         borderRadius: 6,
         cursor: 'grab',
         fontSize: 12,
-        fontWeight: 600,
-        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontWeight: 500,
+        fontFamily: 'var(--rf-font-sans)',
+        color: 'var(--rf-text)',
         userSelect: 'none',
-        transition: 'background-color 0.12s',
-        backgroundColor: lightBg,
-        borderLeft: `3px solid ${mod.color}`,
-        color: mod.color,
+        backgroundColor: 'transparent',
+        transition: 'background-color var(--rf-duration) var(--rf-ease)',
       }}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLDivElement).style.filter = 'brightness(0.97)';
+        (e.currentTarget as HTMLDivElement).style.backgroundColor = 'var(--rf-surface)';
       }}
       onMouseLeave={(e) => {
-        (e.currentTarget as HTMLDivElement).style.filter = 'none';
+        (e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent';
       }}
     >
-      <span style={{ fontSize: 13, flexShrink: 0 }}>{mod.icon}</span>
-      <span>{mod.label}</span>
+      {/* Accent dot — communicates module identity without tinting the row */}
+      <span
+        style={{
+          width: 8,
+          height: 8,
+          borderRadius: '50%',
+          backgroundColor: mod.color,
+          flexShrink: 0,
+        }}
+      />
+      <span style={{ fontSize: 13, lineHeight: 1, flexShrink: 0 }}>{mod.icon}</span>
+      <span style={{ flex: 1 }}>{mod.label}</span>
+    </div>
+  );
+}
+
+function CategoryLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        fontSize: 10,
+        fontWeight: 600,
+        color: 'var(--rf-text-dim)',
+        letterSpacing: '0.06em',
+        textTransform: 'uppercase',
+        padding: '2px 10px 6px',
+      }}
+    >
+      {children}
     </div>
   );
 }
@@ -63,30 +92,26 @@ export function Toolbar({ onAddNode }: ToolbarProps) { // eslint-disable-line @t
         top: 70,
         left: 12,
         zIndex: 1000,
-        backgroundColor: '#ffffff',
+        backgroundColor: 'var(--rf-bg)',
         borderRadius: 10,
-        boxShadow: '0 1px 3px rgba(0,0,0,0.08), 0 4px 12px rgba(0,0,0,0.04)',
-        border: '1px solid #e2e8f0',
-        padding: '8px 6px',
+        boxShadow: 'var(--rf-shadow-md)',
+        border: '1px solid var(--rf-border)',
+        padding: '8px 4px',
         display: 'flex',
         flexDirection: 'column',
-        gap: 2,
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        minWidth: 150,
+        gap: 1,
+        fontFamily: 'var(--rf-font-sans)',
+        minWidth: 156,
       }}
     >
-      <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8', letterSpacing: '0.5px', padding: '2px 10px 4px' }}>
-        DATA
-      </div>
+      <CategoryLabel>数据 · Data</CategoryLabel>
       {dataModules.map((mod) => (
         <ModuleButton key={mod.type} mod={mod} shapeType="data-node" />
       ))}
 
-      <div style={{ height: 1, backgroundColor: '#f1f5f9', margin: '4px 6px' }} />
+      <div style={{ height: 1, backgroundColor: 'var(--rf-border)', margin: '6px 8px' }} />
 
-      <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8', letterSpacing: '0.5px', padding: '2px 10px 4px' }}>
-        FUNCTION
-      </div>
+      <CategoryLabel>功能 · Function</CategoryLabel>
       {functionModules.map((mod) => (
         <ModuleButton key={mod.type} mod={mod} shapeType="function-node" />
       ))}

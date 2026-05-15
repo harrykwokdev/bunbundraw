@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { join } from "path";
-import { getDb, files } from "@researchflow/db";
+import { eq } from "drizzle-orm";
+import { getDb, files, nodes } from "@researchflow/db";
 import { parsePDF } from "@researchflow/agent-runtime";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 
@@ -24,7 +25,9 @@ uploadRouter.post("/", async (c) => {
   try {
     const formData = await c.req.formData();
     const file = formData.get("file") as File | null;
-    const nodeId = formData.get("nodeId") as string | null;
+    const rawNodeId = formData.get("nodeId") as string | null;
+    const workflowId = (formData.get("workflowId") as string | null) || null;
+    const nodeType = (formData.get("nodeType") as string | null) || null;
 
     if (!file) return c.json({ error: "No file provided" }, 400);
 
@@ -64,11 +67,44 @@ uploadRouter.post("/", async (c) => {
     }
 
     const db = await getDb();
+
+    // Ensure `nodes` row exists for FK integrity. The frontend creates shapes
+    // in tldraw's store and persists them as canvasState; server-side `nodes`
+    // rows are normally synced on /api/nodes/batch. But the user can drop a
+    // PDF node and immediately upload before any sync happens — in that
+    // window the FK would fail. Upsert here.
+    let safeNodeId: string | null = null;
+    if (rawNodeId && workflowId && nodeType) {
+      const existing = await db
+        .select({ id: nodes.id })
+        .from(nodes)
+        .where(eq(nodes.id, rawNodeId));
+      if (existing.length === 0) {
+        await db.insert(nodes).values({
+          id: rawNodeId,
+          workflowId,
+          type: nodeType,
+          positionX: 0,
+          positionY: 0,
+          status: "idle",
+        });
+      }
+      safeNodeId = rawNodeId;
+    } else if (rawNodeId) {
+      // Backward-compatible: caller didn't tell us workflowId/nodeType, fall
+      // back to storing the file without a node link rather than 500-ing.
+      const existing = await db
+        .select({ id: nodes.id })
+        .from(nodes)
+        .where(eq(nodes.id, rawNodeId));
+      safeNodeId = existing.length > 0 ? rawNodeId : null;
+    }
+
     const [record] = await db
       .insert(files)
       .values({
         id,
-        nodeId: nodeId ?? null,
+        nodeId: safeNodeId,
         fileName,
         filePath: savedName,
         fileType,
@@ -85,7 +121,9 @@ uploadRouter.post("/", async (c) => {
       },
       201,
     );
-  } catch {
-    return c.json({ error: "Failed to upload file" }, 500);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[upload] failed:", message, err);
+    return c.json({ error: message || "Failed to upload file" }, 500);
   }
 });

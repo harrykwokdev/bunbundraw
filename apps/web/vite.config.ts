@@ -14,6 +14,7 @@ export default defineConfig({
   },
   server: {
     port: 3000,
+    strictPort: true, // fail fast if 3000 is taken — never silently fall back to 3001 (Hono's port)
     proxy: {
       "/api": {
         target: SERVER_URL,

@@ -19,6 +19,24 @@ export function getDb() {
   _sqlite.exec('PRAGMA journal_mode = WAL');
   _sqlite.exec('PRAGMA foreign_keys = ON');
 
+  // Best-effort schema for tables introduced after the initial `drizzle-kit
+  // push`. This keeps dev convenient on existing databases; production should
+  // still use proper migrations.
+  _sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS library_items (
+      id TEXT PRIMARY KEY,
+      workflow_id TEXT,
+      source TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      tags TEXT DEFAULT '[]',
+      metadata TEXT,
+      created_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS library_items_source_idx ON library_items(source);
+    CREATE INDEX IF NOT EXISTS library_items_created_at_idx ON library_items(created_at DESC);
+  `);
+
   _db = drizzle(_sqlite, { schema });
   return _db;
 }
