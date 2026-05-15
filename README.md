@@ -1,5 +1,13 @@
 # ResearchFlow
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Bun](https://img.shields.io/badge/Bun-1.3+-fbf0df?logo=bun&logoColor=000)](https://bun.sh)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=fff)](https://www.typescriptlang.org)
+[![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=000)](https://react.dev)
+[![Vite](https://img.shields.io/badge/Vite-7-646cff?logo=vite&logoColor=fff)](https://vitejs.dev)
+[![tldraw](https://img.shields.io/badge/tldraw-5-000)](https://tldraw.dev)
+[![Hono](https://img.shields.io/badge/Hono-4-e36002?logo=hono&logoColor=fff)](https://hono.dev)
+
 A visual research agent (可视化科研 Agent). Drag nodes onto an infinite canvas, wire them up, and let an LLM-driven pipeline do the analysis — or hand the agent a research goal and let it plan the workflow for you.
 
 **Bun-native** end to end — no Node.js, no Next.js, no `better-sqlite3` in app code.
