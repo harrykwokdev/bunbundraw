@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useRef, useState } from 'react';
 import { useEditor, type TLShapeId } from 'tldraw';
 import { useWorkflowStore, type WorkflowConnection } from '@/store/workflow-store';

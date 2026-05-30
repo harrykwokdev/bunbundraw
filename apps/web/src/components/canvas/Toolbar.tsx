@@ -1,5 +1,3 @@
-'use client';
-
 import { getModulesByCategory } from '@researchflow/shared';
 import type { ModuleDefinition } from '@researchflow/shared';
 

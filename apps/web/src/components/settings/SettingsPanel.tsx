@@ -1,5 +1,3 @@
-'use client';
-
 import { useState, useCallback, useEffect } from 'react';
 import { useSettingsStore, type LLMConfig, type ConfigStatus } from '@/store/settings-store';
 import { getModule, DEFAULT_SYSTEM_PROMPTS } from '@researchflow/shared';

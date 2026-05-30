@@ -1,5 +1,3 @@
-'use client';
-
 import { useRef, useEffect } from 'react';
 import { getModule } from '@researchflow/shared';
 import { panelContentStyle } from '@/components/canvas/shapes/shared';
