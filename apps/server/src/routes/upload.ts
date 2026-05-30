@@ -11,11 +11,35 @@ const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
   "text/plain",
   "text/markdown",
+  "text/csv",
   "image/jpeg",
   "image/png",
   "image/gif",
   "image/webp",
 ]);
+
+// Browsers are inconsistent about the MIME type they attach to a file —
+// `.md` and `.csv` frequently arrive as "" or "application/octet-stream".
+// Fall back to the extension so the whitelist matches what the file picker's
+// `accept` attribute offers on the client.
+const EXTENSION_MIME_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  txt: "text/plain",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  csv: "text/csv",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+
+function resolveFileType(rawType: string, fileName: string): string {
+  if (rawType && rawType !== "application/octet-stream") return rawType;
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  return EXTENSION_MIME_TYPES[ext] ?? rawType ?? "application/octet-stream";
+}
 
 export const uploadRouter = new Hono();
 
@@ -31,7 +55,8 @@ uploadRouter.post("/", async (c) => {
 
     if (!file) return c.json({ error: "No file provided" }, 400);
 
-    const fileType = file.type || "application/octet-stream";
+    const fileName = file.name;
+    const fileType = resolveFileType(file.type, fileName);
     if (!ALLOWED_MIME_TYPES.has(fileType)) {
       return c.json({ error: `File type "${fileType}" is not allowed` }, 400);
     }
@@ -40,7 +65,6 @@ uploadRouter.post("/", async (c) => {
     }
 
     const id = crypto.randomUUID();
-    const fileName = file.name;
     const savedName = `${id}-${fileName}`;
     const filePath = join(UPLOADS_DIR, savedName);
 

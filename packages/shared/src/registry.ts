@@ -229,6 +229,9 @@ const MODULES: Record<string, ModuleDefinition> = {
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
     acceptedInputTypes: ['file', 'text', 'image', 'ideas', 'eval'],
     outputType: 'text',
+    configurable: [
+      { field: 'question', label: '问题（可选）', type: 'text', default: '' },
+    ],
   },
 };
 

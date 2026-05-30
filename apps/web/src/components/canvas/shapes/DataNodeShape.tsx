@@ -185,7 +185,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
     }
 
     const acceptTypes = moduleType === 'image-input'
-      ? '.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp'
+      ? '.png,.jpg,.jpeg,.gif,.webp'
       : '.pdf,.txt,.md,.csv';
 
     const uploadLabel = status === 'uploading'
