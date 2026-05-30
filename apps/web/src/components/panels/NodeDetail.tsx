@@ -336,6 +336,7 @@ interface NodeDetailProps {
   node: WorkflowNode;
   onClose: () => void;
   onExecute: (nodeId: string) => void;
+  onCancel: (nodeId: string) => void;
   onUpdateConfig: (nodeId: string, config: Record<string, unknown>) => void;
   updateNodeProps: (id: string, updates: Partial<WorkflowNode>) => void;
 }
@@ -462,7 +463,7 @@ function StructuredOutput({ moduleType, outputData }: { moduleType: string; outp
   );
 }
 
-export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNodeProps }: NodeDetailProps) {
+export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig, updateNodeProps }: NodeDetailProps) {
   let mod;
   try {
     mod = getModule(node.type);
@@ -864,8 +865,7 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
           </label>
         ) : (
           <button
-            onClick={() => onExecute(node.id)}
-            disabled={node.status === 'running'}
+            onClick={() => (isBusy ? onCancel(node.id) : onExecute(node.id))}
             style={{
               width: '100%',
               display: 'inline-flex',
@@ -874,22 +874,24 @@ export function NodeDetail({ node, onClose, onExecute, onUpdateConfig, updateNod
               gap: 8,
               padding: '10px 16px',
               borderRadius: 8,
-              backgroundColor: node.status === 'running' ? 'var(--rf-surface)' : (mod?.color ?? 'var(--rf-info)'),
-              color: node.status === 'running' ? 'var(--rf-info)' : '#ffffff',
-              border: node.status === 'running' ? '1px solid var(--rf-border)' : '1px solid transparent',
+              backgroundColor: isBusy ? 'var(--rf-error-bg)' : (mod?.color ?? 'var(--rf-info)'),
+              color: isBusy ? 'var(--rf-error)' : '#ffffff',
+              border: isBusy ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid transparent',
               fontSize: 13,
               fontWeight: 500,
-              cursor: node.status === 'running' ? 'not-allowed' : 'pointer',
+              cursor: 'pointer',
               fontFamily: 'inherit',
               transition: 'opacity var(--rf-duration) var(--rf-ease)',
             }}
-            onMouseEnter={(e) => { if (node.status !== 'running') (e.currentTarget as HTMLElement).style.opacity = '0.92'; }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.opacity = '0.92'; }}
             onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.opacity = '1'; }}
           >
-            {node.status === 'running' ? (
+            {isBusy ? (
               <>
-                <span className="rf-dot rf-dot--running" />
-                运行中…
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+                  <rect x="1" y="1" width="8" height="8" rx="1.5" />
+                </svg>
+                取消运行
               </>
             ) : (
               <>

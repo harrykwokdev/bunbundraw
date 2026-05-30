@@ -26,6 +26,10 @@ function CanvasInner() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const prevLenRef = useRef(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One AbortController per in-flight execute, keyed by the node the run was
+  // started from — lets the "取消" button stop the SSE request (and, via the
+  // closed connection, the server-side LLM calls).
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
 
   const connections = useWorkflowStore((s) => s.connections);
   const workflowId = useWorkflowStore((s) => s.workflowId);
@@ -223,6 +227,10 @@ function CanvasInner() {
 
       updateNodeProps(nodeId, { status: 'running', errorMessage: '' });
 
+      const abortController = new AbortController();
+      abortControllersRef.current.set(nodeId, abortController);
+      let streamFlushTimer: ReturnType<typeof setInterval> | null = null;
+
       try {
         const customPrompts = useSettingsStore.getState().settings.promptTemplates;
         let requestBody: Record<string, unknown>;
@@ -258,6 +266,7 @@ function CanvasInner() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(requestBody),
+          signal: abortController.signal,
         });
 
         if (!res.ok) {
@@ -274,7 +283,7 @@ function CanvasInner() {
         let lastChunkNodeId: string | null = null;
         let lastChunkText = '';
         const pendingUpdates = new Map<string, string>();
-        let streamFlushTimer: ReturnType<typeof setInterval> | null = setInterval(() => {
+        streamFlushTimer = setInterval(() => {
           if (pendingUpdates.size > 0) {
             for (const [nid, text] of pendingUpdates) {
               updateNodeProps(nid, { outputData: text, status: 'running' });
@@ -383,11 +392,18 @@ function CanvasInner() {
           updateNodeProps(nodeId, { status: 'done' });
         }
       } catch (err) {
-        updateNodeProps(nodeId, {
-          status: 'error',
-          errorMessage: err instanceof Error ? err.message : '网络请求失败',
-        });
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          // User-initiated cancel — let the post-run DB sync below reconcile
+          // statuses (the engine marks the in-flight node as interrupted).
+        } else {
+          updateNodeProps(nodeId, {
+            status: 'error',
+            errorMessage: err instanceof Error ? err.message : '网络请求失败',
+          });
+        }
       } finally {
+        if (streamFlushTimer) { clearInterval(streamFlushTimer); streamFlushTimer = null; }
+        abortControllersRef.current.delete(nodeId);
         try {
           const finalRes = await fetch(`/api/nodes/${wid}`);
           if (finalRes.ok) {
@@ -425,6 +441,10 @@ function CanvasInner() {
     },
     [editor, getNodes, getNode, updateNodeProps],
   );
+
+  const handleCancel = useCallback((nodeId: string) => {
+    abortControllersRef.current.get(nodeId)?.abort();
+  }, []);
 
   const handleUpdateConfig = useCallback((nodeId: string, config: Record<string, unknown>) => {
     updateNodeProps(nodeId, { config });
@@ -565,6 +585,7 @@ function CanvasInner() {
           node={selectedNode}
           onClose={handleClose}
           onExecute={handleExecute}
+          onCancel={handleCancel}
           onUpdateConfig={handleUpdateConfig}
           updateNodeProps={updateNodeProps}
         />,
