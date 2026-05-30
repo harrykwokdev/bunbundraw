@@ -330,6 +330,76 @@ function IdeaGenConfigPanel({
   );
 }
 
+/**
+ * Model picker for LLM-backed function nodes. This is the single place a
+ * node's model is chosen (idea-gen uses its own per-slot picker; data/tool
+ * and non-LLM function nodes like library-save don't render it).
+ */
+function ModelSelector({
+  node,
+  onUpdateConfig,
+}: {
+  node: WorkflowNode;
+  onUpdateConfig: (nodeId: string, config: Record<string, unknown>) => void;
+}) {
+  const llmConfigs = useLlmConfigs();
+  const selectedId = (node.config._llmConfigId as string | undefined) || '';
+
+  return (
+    <Section>
+      <SectionHeading>模型</SectionHeading>
+      {llmConfigs.length === 0 ? (
+        <div
+          style={{
+            fontSize: 12,
+            color: 'var(--rf-warning)',
+            lineHeight: 1.55,
+            padding: '8px 10px',
+            borderRadius: 6,
+            backgroundColor: 'var(--rf-warning-bg)',
+            border: '1px solid rgba(245, 158, 11, 0.25)',
+          }}
+        >
+          请先在右下角「设置 ⚙」中添加并填好 API Key 的模型配置
+        </div>
+      ) : (
+        <select
+          value={selectedId}
+          onChange={(e) =>
+            onUpdateConfig(node.id, { ...node.config, _llmConfigId: e.target.value || undefined })
+          }
+          style={{
+            width: '100%',
+            padding: '7px 10px',
+            borderRadius: 6,
+            backgroundColor: 'var(--rf-surface)',
+            border: `1px solid ${selectedId ? 'var(--rf-border)' : 'rgba(245, 158, 11, 0.4)'}`,
+            color: selectedId ? 'var(--rf-text)' : 'var(--rf-text-dim)',
+            fontSize: 12,
+            fontFamily: 'inherit',
+            outline: 'none',
+            boxSizing: 'border-box',
+            cursor: 'pointer',
+          }}
+        >
+          <option value="">选择模型…</option>
+          {llmConfigs.map((c) => {
+            const label = c.provider === 'anthropic' ? 'Claude' : c.provider;
+            return (
+              <option key={c.id} value={c.id}>
+                {label} · {c.model}
+              </option>
+            );
+          })}
+        </select>
+      )}
+    </Section>
+  );
+}
+
+// Function nodes that don't call an LLM and therefore need no model picker.
+const NON_LLM_FUNCTION_TYPES = new Set(['library-save']);
+
 interface NodeDetailProps {
   node: WorkflowNode;
   onClose: () => void;
@@ -582,6 +652,10 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
           >
             {mod.description}
           </div>
+        )}
+
+        {isFunctionModule && node.type !== 'idea-gen' && !NON_LLM_FUNCTION_TYPES.has(node.type) && (
+          <ModelSelector node={node} onUpdateConfig={onUpdateConfig} />
         )}
 
         {node.type === 'idea-gen' && (

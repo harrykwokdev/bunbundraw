@@ -12,7 +12,6 @@ import { getModule } from '@researchflow/shared';
 import { canConnect } from '@researchflow/shared';
 import { STATUS_CONFIG, getNodeColors, hexToLightTint, nodeContentStyle } from './shared';
 import { useWorkflowStore } from '@/store/workflow-store';
-import { useSettingsStore } from '@/store/settings-store';
 import { parseLLMOutput, getOutputSummary } from '@researchflow/agent-runtime/output-parser';
 import { ScrollableContainer } from './ScrollableContainer';
 
@@ -99,7 +98,6 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
     const { w, h, moduleType, status, outputData, errorMessage } = shape.props;
     let parsedConfig: Record<string, unknown> = {};
     try { parsedConfig = JSON.parse(shape.props.config || '{}'); } catch {}
-    const editor = this.editor;
     const colors = getNodeColors(moduleType);
     const statusCfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.idle;
 
@@ -318,76 +316,9 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
             <span className={statusCfg.dotClass} title={statusCfg.label} />
           </div>
 
-          {(() => {
-            if (moduleType === 'idea-gen') return null;
-            const configs = useSettingsStore.getState().settings.configs.filter((c) => c.apiKey);
-            const nodeConfig = parsedConfig;
-            const selectedId = nodeConfig._llmConfigId as string | undefined;
-
-            if (configs.length === 0) {
-              return (
-                <div
-                  style={{
-                    padding: '6px 12px',
-                    flexShrink: 0,
-                    fontSize: 10,
-                    color: 'var(--rf-warning)',
-                    borderBottom: '1px solid var(--rf-border)',
-                  }}
-                >
-                  需在「设置」中添加 LLM 配置
-                </div>
-              );
-            }
-
-            return (
-              <div
-                style={{ padding: '6px 12px', flexShrink: 0, borderBottom: '1px solid var(--rf-border)' }}
-                onPointerDown={(e) => e.stopPropagation()}
-              >
-                <select
-                  value={selectedId || ''}
-                  onChange={(e) => {
-                    e.stopPropagation();
-                    const val = e.target.value;
-                    const newConfig = { ...nodeConfig, _llmConfigId: val || undefined };
-                    editor.updateShape({
-                      id: shape.id,
-                      type: 'function-node',
-                      props: { config: JSON.stringify(newConfig) },
-                    });
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                  style={{
-                    width: '100%',
-                    padding: '4px 22px 4px 8px',
-                    borderRadius: 4,
-                    border: '1px solid var(--rf-border)',
-                    backgroundColor: 'var(--rf-surface)',
-                    color: selectedId ? 'var(--rf-text)' : 'var(--rf-text-dim)',
-                    fontSize: 11,
-                    fontFamily: 'var(--rf-font-sans)',
-                    outline: 'none',
-                    cursor: 'pointer',
-                    appearance: 'none',
-                    WebkitAppearance: 'none',
-                    backgroundImage:
-                      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394a3b8'/%3E%3C/svg%3E\")",
-                    backgroundRepeat: 'no-repeat',
-                    backgroundPosition: 'right 7px center',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <option value="">选择模型…</option>
-                  {configs.map((c) => {
-                    const label = c.provider === 'anthropic' ? 'Claude' : c.provider;
-                    return <option key={c.id} value={c.id}>{label} · {c.model}</option>;
-                  })}
-                </select>
-              </div>
-            );
-          })()}
-
+          {/* Model selection now lives in the NodeDetail side panel (consistent
+              with idea-gen's per-slot config); the provider chip in the header
+              above already shows the model a node ran with. */}
           <ScrollableContainer contentStyle={nodeContentStyle()}>
             {content}
           </ScrollableContainer>

@@ -14,8 +14,12 @@ interface UseNodeExecutionDeps {
 
 const STREAM_FLUSH_MS = 100;
 
-const isToolDataNodeType = (type?: string) =>
-  type === 'arxiv-search' || type === 'web-fetch' || type === 'library-search';
+/**
+ * Node types that run server-side without any LLM, so no model config is
+ * required to start them: tool data nodes pull from the outside world, and
+ * library-save just persists upstream output.
+ */
+const NO_LLM_TYPES = new Set(['arxiv-search', 'web-fetch', 'library-search', 'library-save']);
 
 type RunPlan =
   | { ok: true; requestBody: Record<string, unknown> }
@@ -24,7 +28,7 @@ type RunPlan =
 /**
  * Build the /api/execute request body for a node, validating that the
  * required LLM config (or per-slot configs, for idea-gen) is present.
- * Tool data nodes need no LLM and run server-side. Returns either a ready
+ * No-LLM nodes run server-side without a model. Returns either a ready
  * request body or an error message to surface on the node.
  */
 function planRun(
@@ -33,7 +37,7 @@ function planRun(
   wid: string,
   customPrompts: Record<string, string>,
 ): RunPlan {
-  if (isToolDataNodeType(node?.type)) {
+  if (node && NO_LLM_TYPES.has(node.type)) {
     return { ok: true, requestBody: { workflowId: wid, nodeId, customPrompts } };
   }
 
