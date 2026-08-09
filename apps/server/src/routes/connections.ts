@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { getDb, connections, nodes } from "@researchflow/db";
 import {
   createConnectionSchema,
@@ -7,6 +7,7 @@ import {
   getModule,
   canConnect,
 } from "@researchflow/shared";
+import { parseJsonBody } from "../http/json";
 
 export const connectionsRouter = new Hono();
 
@@ -30,14 +31,8 @@ connectionsRouter.get("/", async (c) => {
 connectionsRouter.post("/", async (c) => {
   try {
     const db = await getDb();
-    const body = await c.req.json();
-    const parsed = createConnectionSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, createConnectionSchema);
+    if (!parsed.ok) return parsed.response;
     const data = parsed.data;
 
     if (data.sourceNodeId === data.targetNodeId) {
@@ -53,15 +48,27 @@ connectionsRouter.post("/", async (c) => {
       .from(nodes)
       .where(eq(nodes.id, data.targetNodeId));
 
-    if (!sourceRows.length || !targetRows.length) {
+    const sourceNode = sourceRows[0];
+    const targetNode = targetRows[0];
+    if (!sourceNode || !targetNode) {
       return c.json({ error: "Source or Target node not found" }, 404);
     }
 
+    if (
+      sourceNode.workflowId !== data.workflowId ||
+      targetNode.workflowId !== data.workflowId
+    ) {
+      return c.json(
+        { error: "Connection nodes must belong to the requested workflow" },
+        400,
+      );
+    }
+
     try {
-      const sourceMod = getModule(sourceRows[0].type);
+      const sourceMod = getModule(sourceNode.type);
       if (
         sourceMod.outputType === null ||
-        !canConnect(sourceMod.outputType, targetRows[0].type)
+        !canConnect(sourceMod.outputType, targetNode.type)
       ) {
         return c.json({ error: "Incompatible connection types" }, 400);
       }
@@ -72,7 +79,7 @@ connectionsRouter.post("/", async (c) => {
     const existing = await db
       .select()
       .from(connections)
-      .where(eq(connections.id, data.id));
+      .where(orConnectionIdentity(data));
     if (existing.length > 0) return c.json(existing[0]);
 
     const [created] = await db
@@ -94,17 +101,31 @@ connectionsRouter.post("/", async (c) => {
   }
 });
 
+function orConnectionIdentity(data: {
+  id: string;
+  workflowId: string;
+  sourceNodeId: string;
+  sourcePort: string;
+  targetNodeId: string;
+  targetPort: string;
+}) {
+  return or(
+    eq(connections.id, data.id),
+    and(
+      eq(connections.workflowId, data.workflowId),
+      eq(connections.sourceNodeId, data.sourceNodeId),
+      eq(connections.sourcePort, data.sourcePort),
+      eq(connections.targetNodeId, data.targetNodeId),
+      eq(connections.targetPort, data.targetPort),
+    ),
+  );
+}
+
 connectionsRouter.delete("/", async (c) => {
   try {
     const db = await getDb();
-    const body = await c.req.json();
-    const parsed = deleteConnectionSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, deleteConnectionSchema);
+    if (!parsed.ok) return parsed.response;
     const data = parsed.data;
     if (data.id) {
       await db.delete(connections).where(eq(connections.id, data.id));

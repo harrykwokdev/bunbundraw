@@ -34,24 +34,8 @@ function loadSettings(): AppSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed.configs && Array.isArray(parsed.configs)) return { ...DEFAULT_SETTINGS, ...parsed };
-      if (parsed.config && parsed.config.apiKey) {
-        return {
-          ...DEFAULT_SETTINGS,
-          configs: [{ id: genId(), ...parsed.config }],
-          activeId: null,
-        };
-      }
-      if (parsed.providers && parsed.defaultProvider) {
-        const active = parsed.providers.find((p: { provider: string }) => p.provider === parsed.defaultProvider);
-        if (active && active.apiKey) {
-          const id = genId();
-          return {
-            ...DEFAULT_SETTINGS,
-            configs: [{ id, provider: active.provider, baseUrl: active.baseUrl || '', apiKey: active.apiKey, model: active.model || '' }],
-            activeId: id,
-          };
-        }
+      if (Array.isArray(parsed.configs)) {
+        return { ...DEFAULT_SETTINGS, ...parsed };
       }
     }
   } catch {}

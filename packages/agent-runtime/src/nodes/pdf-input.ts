@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
-import { join } from "path";
 import { getDb, files } from "@researchflow/db";
 import { defineNode } from "../contracts";
 import { parsePDF } from "../pdf/parser";
+import { getStoredFilePath } from "../services/files";
 
 export const pdfInputNode = defineNode({
   type: "pdf-input",
@@ -43,7 +43,7 @@ export const pdfInputNode = defineNode({
         const parsed = JSON.parse(node.inputData ?? "{}");
         const savedName = parsed.filePath ?? "";
         if (savedName) {
-          const fullPath = join(process.cwd(), "uploads", savedName);
+          const fullPath = getStoredFilePath(savedName);
           if (await Bun.file(fullPath).exists()) {
             const pdfResult = await parsePDF(fullPath);
             if (pdfResult.text && pdfResult.text.trim()) {

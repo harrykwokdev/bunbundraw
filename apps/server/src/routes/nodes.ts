@@ -1,27 +1,26 @@
 import { Hono } from "hono";
 import { eq, or } from "drizzle-orm";
-import { join } from "path";
 import { getDb, nodes, connections, files } from "@researchflow/db";
+import {
+  getStoredFilePath,
+  GraphSyncError,
+  syncWorkflowGraph,
+} from "@researchflow/agent-runtime";
 import {
   createNodeSchema,
   updateNodeSchema,
   deleteNodeSchema,
-  batchSyncNodesSchema,
+  syncGraphSchema,
 } from "@researchflow/shared";
+import { parseJsonBody } from "../http/json";
 
 export const nodesRouter = new Hono();
 
 nodesRouter.post("/", async (c) => {
   try {
     const db = await getDb();
-    const body = await c.req.json();
-    const parsed = createNodeSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, createNodeSchema);
+    if (!parsed.ok) return parsed.response;
     const { id, workflowId, type, positionX, positionY, config, inputData } =
       parsed.data;
 
@@ -51,14 +50,8 @@ nodesRouter.post("/", async (c) => {
 nodesRouter.put("/", async (c) => {
   try {
     const db = await getDb();
-    const body = await c.req.json();
-    const parsed = updateNodeSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, updateNodeSchema);
+    if (!parsed.ok) return parsed.response;
     const { id, ...updates } = parsed.data;
     const setValues: Record<string, unknown> = {};
     if ("positionX" in updates) setValues.positionX = updates.positionX;
@@ -87,14 +80,8 @@ nodesRouter.put("/", async (c) => {
 nodesRouter.delete("/", async (c) => {
   try {
     const db = await getDb();
-    const body = await c.req.json();
-    const parsed = deleteNodeSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, deleteNodeSchema);
+    if (!parsed.ok) return parsed.response;
     const { id } = parsed.data;
 
     // Delete associated physical files if any
@@ -104,7 +91,7 @@ nodesRouter.delete("/", async (c) => {
       .where(eq(files.nodeId, id));
     for (const f of associatedFiles) {
       if (f.filePath) {
-        const fullPath = join(process.cwd(), "uploads", f.filePath);
+        const fullPath = getStoredFilePath(f.filePath);
         const file = Bun.file(fullPath);
         if (await file.exists()) {
           await file.delete().catch((e) => {
@@ -143,62 +130,18 @@ nodesRouter.get("/:workflowId", async (c) => {
   }
 });
 
-nodesRouter.post("/batch", async (c) => {
+nodesRouter.post("/sync", async (c) => {
   try {
-    const db = await getDb();
-    const body = await c.req.json();
-    const parsed = batchSyncNodesSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
-    const { workflowId, nodes: nodeData } = parsed.data;
-
-    for (const n of nodeData) {
-      const existing = await db
-        .select({ id: nodes.id })
-        .from(nodes)
-        .where(eq(nodes.id, n.id));
-
-      if (existing.length > 0) {
-        const setValues: Record<string, unknown> = {};
-        if (n.inputData !== undefined)
-          setValues.inputData = JSON.stringify(n.inputData);
-        if (n.config !== undefined) setValues.config = JSON.stringify(n.config);
-        if (n.outputData !== undefined)
-          setValues.outputData =
-            typeof n.outputData === "string"
-              ? n.outputData
-              : JSON.stringify(n.outputData);
-        if (n.status !== undefined) setValues.status = n.status;
-        if (n.positionX !== undefined) setValues.positionX = n.positionX;
-        if (n.positionY !== undefined) setValues.positionY = n.positionY;
-        await db.update(nodes).set(setValues).where(eq(nodes.id, n.id));
-      } else {
-        await db.insert(nodes).values({
-          id: n.id,
-          workflowId,
-          type: n.type,
-          positionX: n.positionX ?? 0,
-          positionY: n.positionY ?? 0,
-          config: n.config ? JSON.stringify(n.config) : null,
-          inputData:
-            n.inputData !== undefined ? JSON.stringify(n.inputData) : null,
-          outputData:
-            n.outputData !== undefined
-              ? typeof n.outputData === "string"
-                ? n.outputData
-                : JSON.stringify(n.outputData)
-              : null,
-          status: n.status ?? "idle",
-        });
-      }
-    }
-    return c.json({ ok: true, synced: nodeData.length });
+    const parsed = await parseJsonBody(c, syncGraphSchema);
+    if (!parsed.ok) return parsed.response;
+    const result = await syncWorkflowGraph(parsed.data);
+    return c.json({ ok: true, ...result });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof GraphSyncError) {
+      return c.json({ error: message }, err.status);
+    }
+    console.error("[nodes] graph sync failed:", err);
     return c.json({ error: message }, 500);
   }
 });

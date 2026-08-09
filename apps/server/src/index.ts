@@ -63,13 +63,15 @@ if (SERVE_STATIC) {
 }
 
 const port = Number(process.env.PORT ?? 3001);
+const hostname = process.env.HOST ?? "127.0.0.1";
 
 const server = Bun.serve({
   port,
+  hostname,
   fetch: app.fetch,
   idleTimeout: 0, // SSE keeps connections open
 });
 
 console.log(
-  `[server] @researchflow/server listening on http://localhost:${server.port}`,
+  `[server] @researchflow/server listening on http://${hostname}:${server.port}`,
 );

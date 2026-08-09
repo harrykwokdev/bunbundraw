@@ -10,7 +10,7 @@ contributions that keep it that way are very welcome.
 - Run the local checks first:
   ```bash
   bun install
-  bun run db:push
+  bun run db:migrate
   bun run typecheck && bun run lint && bun test
   ```
   All four must pass on `main`.

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb, nodes, connections } from "@researchflow/db";
 import { getNodeExecutor, isDataNodeType } from "./registry";
 import type {
@@ -52,28 +52,43 @@ export async function executeFromNode(
 
   const nodeMap = new Map(allNodes.map((n) => [n.id, n]));
 
+  if (!nodeMap.has(startNodeId)) {
+    throw new Error(`起始节点不存在或不属于当前工作流: ${startNodeId}`);
+  }
+
   const upstream = new Map<string, string[]>();
+  const downstream = new Map<string, string[]>();
   for (const conn of allConnections) {
     const up = upstream.get(conn.targetNodeId) ?? [];
     up.push(conn.sourceNodeId);
     upstream.set(conn.targetNodeId, up);
+
+    const down = downstream.get(conn.sourceNodeId) ?? [];
+    down.push(conn.targetNodeId);
+    downstream.set(conn.sourceNodeId, down);
   }
 
-  // BFS discover: reachable upstream + downstream from startNodeId
+  // Execution scope = the selected node and its descendants, plus every
+  // upstream dependency required by those descendants. This deliberately
+  // excludes unrelated sibling branches that merely share an ancestor.
   const discovered = new Set<string>();
-  const toDiscover = [startNodeId];
-  while (toDiscover.length > 0) {
-    const nodeId = toDiscover.pop()!;
+  const descendantQueue = [startNodeId];
+  while (descendantQueue.length > 0) {
+    const nodeId = descendantQueue.pop()!;
     if (discovered.has(nodeId)) continue;
     discovered.add(nodeId);
-    for (const upId of upstream.get(nodeId) ?? []) {
-      if (!discovered.has(upId)) toDiscover.push(upId);
+    for (const downId of downstream.get(nodeId) ?? []) {
+      if (!discovered.has(downId)) descendantQueue.push(downId);
     }
-    const downstreamIds = allConnections
-      .filter((c) => c.sourceNodeId === nodeId)
-      .map((c) => c.targetNodeId);
-    for (const downId of downstreamIds) {
-      if (!discovered.has(downId)) toDiscover.push(downId);
+  }
+
+  const dependencyQueue = [...discovered];
+  while (dependencyQueue.length > 0) {
+    const nodeId = dependencyQueue.pop()!;
+    for (const upId of upstream.get(nodeId) ?? []) {
+      if (discovered.has(upId)) continue;
+      discovered.add(upId);
+      dependencyQueue.push(upId);
     }
   }
 
@@ -106,21 +121,25 @@ export async function executeFromNode(
 
   // Phase 1: short-circuit data nodes that already have data,
   // queue function nodes that need running.
+  const queuedNodeIds: string[] = [];
   for (const nodeId of order) {
     const node = nodeMap.get(nodeId);
     if (!node) continue;
 
     if (isDataNodeType(node.type)) {
       const data = node.outputData || node.inputData;
-      if (data) completed.set(nodeId, data);
+      if (data && nodeId !== startNodeId && node.type !== "pdf-input") {
+        completed.set(nodeId, data);
+      }
       continue;
     }
-
-    if (node.status === "done" && node.outputData && nodeId !== startNodeId) {
-      completed.set(nodeId, node.outputData);
-      continue;
-    }
-    await updateNodeStatus(nodeId, "queued");
+    queuedNodeIds.push(nodeId);
+  }
+  if (queuedNodeIds.length > 0) {
+    await db
+      .update(nodes)
+      .set({ status: "queued" })
+      .where(inArray(nodes.id, queuedNodeIds));
   }
 
   // Phase 2: depth-based layer scheduling (BFS-like waves)
@@ -144,19 +163,34 @@ export async function executeFromNode(
 
   const sortedLayers = [...layers.entries()].sort((a, b) => a[0] - b[0]);
 
+  const cancelPendingNodes = async () => {
+    if (queuedNodeIds.length === 0) return;
+    await db
+      .update(nodes)
+      .set({ status: "cancelled", errorMessage: null })
+      .where(
+        and(
+          inArray(nodes.id, queuedNodeIds),
+          inArray(nodes.status, ["queued", "running"]),
+        ),
+      );
+  };
+
   for (const [, layerNodeIds] of sortedLayers) {
-    if (abortSignal?.aborted) throw new Error("执行被用户中断");
+    if (abortSignal?.aborted) {
+      await cancelPendingNodes();
+      throw new Error("执行已取消");
+    }
 
     const ready: string[] = [];
+    const blockedNodeIds: string[] = [];
     for (const nodeId of layerNodeIds) {
       const upIds = upstream.get(nodeId) ?? [];
       if (upIds.some((id) => failed.has(id))) {
         failed.add(nodeId);
         const node = nodeMap.get(nodeId);
         if (node && !isDataNodeType(node.type)) {
-          await updateNodeStatus(nodeId, "error", {
-            errorMessage: "上游节点执行失败",
-          });
+          blockedNodeIds.push(nodeId);
         }
       } else if (completed.has(nodeId)) {
         continue;
@@ -164,8 +198,25 @@ export async function executeFromNode(
         ready.push(nodeId);
       }
     }
+    if (blockedNodeIds.length > 0) {
+      await db
+        .update(nodes)
+        .set({ status: "error", errorMessage: "上游节点执行失败" })
+        .where(inArray(nodes.id, blockedNodeIds));
+    }
 
     if (ready.length === 0) continue;
+
+    const runningNodeIds = ready.filter((nodeId) => {
+      const node = nodeMap.get(nodeId);
+      return node && !isDataNodeType(node.type);
+    });
+    if (runningNodeIds.length > 0) {
+      await db
+        .update(nodes)
+        .set({ status: "running", errorMessage: null })
+        .where(inArray(nodes.id, runningNodeIds));
+    }
 
     const results = await Promise.allSettled(
       ready.map(async (nodeId) => {
@@ -186,12 +237,6 @@ export async function executeFromNode(
         }
 
         const executor = getNodeExecutor(node.type);
-
-        // Function nodes go through running → done/error.
-        // Data nodes are computed silently; status updates only on error.
-        if (executor.category === "function") {
-          await updateNodeStatus(nodeId, "running", { errorMessage: null });
-        }
 
         const ctx: NodeContext = {
           node,
@@ -235,7 +280,11 @@ export async function executeFromNode(
           return result.output;
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          await updateNodeStatus(nodeId, "error", { errorMessage: message });
+          if (abortSignal?.aborted) {
+            await updateNodeStatus(nodeId, "cancelled", { errorMessage: null });
+          } else {
+            await updateNodeStatus(nodeId, "error", { errorMessage: message });
+          }
           throw err;
         }
       }),
@@ -249,6 +298,11 @@ export async function executeFromNode(
       } else {
         failed.add(nodeId);
       }
+    }
+
+    if (abortSignal?.aborted) {
+      await cancelPendingNodes();
+      throw new Error("执行已取消");
     }
   }
 

@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback } from 'react';
 import { useEditor } from 'tldraw';
 import type { WorkflowNode } from '@/store/workflow-store';

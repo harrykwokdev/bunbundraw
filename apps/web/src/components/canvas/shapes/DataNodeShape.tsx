@@ -12,6 +12,7 @@ import { getModule } from '@researchflow/shared';
 import { STATUS_CONFIG, getNodeColors, hexToLightTint, nodeContentStyle } from './shared';
 import { useWorkflowStore } from '@/store/workflow-store';
 import { ScrollableContainer } from './ScrollableContainer';
+import { invalidateDownstreamNodes } from '../graph-state';
 
 export type DataNodeShape = TLBaseShape<
   'data-node',
@@ -127,16 +128,6 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
       moduleLabel = mod.label;
     } catch {}
 
-    let imageSrc: string | null = null;
-    try {
-      if (moduleType === 'image-input' && inputData && typeof parsedInput === 'object') {
-        const inp = parsedInput as Record<string, unknown>;
-        if (inp.filePath) {
-          imageSrc = `/api/files/${inp.filePath}`;
-        }
-      }
-    } catch {}
-
     const isTextInput = moduleType === 'text-input';
     const isPdfInput = moduleType === 'pdf-input';
     // Tool data nodes (arxiv-search, web-fetch) are produced from config —
@@ -184,19 +175,13 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
       savedText = typeof inputData === 'string' ? inputData : '';
     }
 
-    const acceptTypes = moduleType === 'image-input'
-      ? '.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp'
-      : '.pdf,.txt,.md,.csv';
+    const acceptTypes = '.pdf,application/pdf';
 
     const uploadLabel = status === 'uploading'
       ? '上传中...'
-      : moduleType === 'image-input'
-        ? '上传图片'
-        : '上传文件';
+      : '上传 PDF';
 
-    const emptyHint = moduleType === 'image-input'
-      ? '点击下方上传图片'
-      : '暂无数据';
+    const emptyHint = '暂无数据';
 
     const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
@@ -227,11 +212,11 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
               fileId: data.id,
               filePath: data.filePath,
               textPreview: data.textPreview,
-              content: data.extractedText || data.textPreview || '',
             }),
             status: 'done',
           },
         });
+        invalidateDownstreamNodes(editor, shape.id);
       } catch (err) {
         editor.updateShape({
           id: shape.id,
@@ -337,9 +322,12 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                     type: 'data-node',
                     props: {
                       inputData: JSON.stringify({ text: e.target.value }),
-                      ...(status === 'done' ? { status: 'idle' } : {}),
+                      status: 'idle',
+                      outputData: '',
+                      errorMessage: '',
                     },
                   });
+                  invalidateDownstreamNodes(editor, shape.id);
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
@@ -443,17 +431,6 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                       <span style={{ fontSize: 10 }}>↗</span> 预览 PDF
                     </button>
                   </div>
-                ) : imageSrc ? (
-                  <img
-                    src={imageSrc}
-                    alt="preview"
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'contain',
-                      borderRadius: 4,
-                    }}
-                  />
                 ) : isToolDataNode && !previewText ? (
                   <div style={{ color: '#475569', wordBreak: 'break-all' }}>{toolConfigSummary}</div>
                 ) : previewText ? (

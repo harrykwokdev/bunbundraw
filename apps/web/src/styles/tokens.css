@@ -93,6 +93,7 @@
 .rf-dot--running { background: var(--rf-info); animation: rf-pulse 1.5s var(--rf-ease) infinite; }
 .rf-dot--done    { background: var(--rf-success); }
 .rf-dot--error   { background: var(--rf-error); }
+.rf-dot--cancelled { background: var(--rf-text-muted); }
 .rf-dot--idle    { background: var(--rf-text-dim); }
 .rf-dot--queued, .rf-dot--uploading { background: var(--rf-warning); animation: rf-pulse 1.5s var(--rf-ease) infinite; }
 

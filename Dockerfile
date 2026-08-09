@@ -24,14 +24,17 @@ RUN bun run build
 FROM base AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+ENV HOST=0.0.0.0
 RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 webuser
 
 # Hono server source + workspace packages (bun runs TS natively, no build step)
 COPY --from=builder /app/apps/server ./apps/server
 COPY --from=builder /app/apps/web/dist ./apps/web/dist
 COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+RUN mkdir -p /app/data /app/uploads && chown -R webuser:nodejs /app/data /app/uploads
 
 USER webuser
 EXPOSE 3001

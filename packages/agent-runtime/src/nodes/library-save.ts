@@ -1,6 +1,6 @@
 import { defineNode } from "../contracts";
 import { getInputs } from "../helpers";
-import { getDb, libraryItems } from "@researchflow/db";
+import { createLibraryItem } from "../services/library";
 
 /**
  * library-save — persist upstream content into the cross-workflow library.
@@ -25,25 +25,21 @@ export const librarySaveNode = defineNode({
     const tags = Array.isArray(ctx.config.tags) ? (ctx.config.tags as string[]) : [];
     const prefix = typeof ctx.config.prefix === "string" ? ctx.config.prefix : "";
 
-    const db = await getDb();
     const saved: { id: string; title: string }[] = [];
 
     for (const input of inputs) {
       const content = input.content.trim();
       if (!content) continue;
       const title = (prefix ? prefix + " · " : "") + deriveTitle(content);
-      const id = crypto.randomUUID();
-      await db.insert(libraryItems).values({
-        id,
+      const item = await createLibraryItem({
         workflowId: ctx.node.workflowId,
         source: `node:${input.source}`,
         title,
         content,
-        tags: JSON.stringify(tags),
-        metadata: JSON.stringify({ upstreamType: input.type }),
-        createdAt: Date.now(),
+        tags,
+        metadata: { upstreamType: input.type },
       });
-      saved.push({ id, title });
+      saved.push({ id: item.id, title });
     }
 
     const lines: string[] = [];

@@ -11,7 +11,8 @@
     "build": "bun --filter @researchflow/web build",
     "start": "NODE_ENV=production bun apps/server/src/index.ts",
     "lint": "eslint apps packages --ext .ts,.tsx",
-    "db:push": "mkdir -p data && bunx drizzle-kit push --force",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "test": "bun test",
     "test:watch": "bun test --watch",
     "typecheck": "tsc --noEmit"

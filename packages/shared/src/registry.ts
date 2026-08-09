@@ -25,18 +25,6 @@ const MODULES: Record<string, ModuleDefinition> = {
     acceptedInputTypes: [],
     outputType: 'text',
   },
-  'image-input': {
-    type: 'image-input',
-    label: '图片',
-    icon: '🖼️',
-    category: 'data',
-    color: '#3b82f6',
-    description: '上传图片',
-    inputs: [],
-    outputs: [{ name: 'out', dataType: 'image', direction: 'output' }],
-    acceptedInputTypes: [],
-    outputType: 'image',
-  },
   'arxiv-search': {
     type: 'arxiv-search',
     label: 'arXiv 检索',
@@ -89,7 +77,7 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '深度解读输入内容',
     inputs: [{ name: 'in', dataType: 'text', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'image'],
+    acceptedInputTypes: ['file', 'text'],
     outputType: 'text',
   },
   summarize: {
@@ -101,7 +89,7 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '归纳提炼输入内容',
     inputs: [{ name: 'in', dataType: 'text', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'image'],
+    acceptedInputTypes: ['file', 'text'],
     outputType: 'text',
   },
   'idea-gen': {
@@ -113,7 +101,7 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '基于输入提出研究方向',
     inputs: [{ name: 'in', dataType: 'ideas', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'ideas', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'image', 'ideas'],
+    acceptedInputTypes: ['file', 'text', 'ideas'],
     outputType: 'ideas',
   },
   evaluate: {
@@ -165,7 +153,7 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '把上游输出永久存入文献库',
     inputs: [{ name: 'in', dataType: 'text', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'image', 'ideas', 'eval'],
+    acceptedInputTypes: ['file', 'text', 'ideas', 'eval'],
     outputType: 'text',
     configurable: [
       { field: 'prefix', label: '标题前缀（可选）', type: 'text', default: '' },
@@ -195,7 +183,7 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '严格评审上游输出，给出评分与改进建议',
     inputs: [{ name: 'in', dataType: 'text', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'image', 'ideas', 'eval'],
+    acceptedInputTypes: ['file', 'text', 'ideas', 'eval'],
     outputType: 'text',
     configurable: [
       { field: 'rubric', label: '额外评分细则（可选）', type: 'text', default: '' },
@@ -210,7 +198,7 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '自评 + 自改的循环，直到达到质量阈值',
     inputs: [{ name: 'in', dataType: 'text', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'image', 'ideas', 'eval'],
+    acceptedInputTypes: ['file', 'text', 'ideas', 'eval'],
     outputType: 'text',
     configurable: [
       { field: 'instruction', label: '优化目标（可选）', type: 'text', default: '' },
@@ -227,8 +215,11 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '基于输入内容回答问题',
     inputs: [{ name: 'in', dataType: 'text', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'image', 'ideas', 'eval'],
+    acceptedInputTypes: ['file', 'text', 'ideas', 'eval'],
     outputType: 'text',
+    configurable: [
+      { field: 'question', label: '问题（可选）', type: 'text', default: '' },
+    ],
   },
 };
 

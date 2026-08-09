@@ -1,6 +1,5 @@
 import type { NodeExecutor } from "./contracts";
 import { textInputNode } from "./nodes/text-input";
-import { imageInputNode } from "./nodes/image-input";
 import { pdfInputNode } from "./nodes/pdf-input";
 import { analyzeNode } from "./nodes/analyze";
 import { summarizeNode } from "./nodes/summarize";
@@ -18,7 +17,6 @@ import { refineNode } from "./nodes/refine";
 
 const ALL: NodeExecutor[] = [
   textInputNode,
-  imageInputNode,
   pdfInputNode,
   arxivSearchNode,
   webFetchNode,

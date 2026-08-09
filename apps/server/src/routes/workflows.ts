@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import { desc, eq } from "drizzle-orm";
 import { getDb, workflows } from "@researchflow/db";
+import { deleteWorkflow } from "@researchflow/agent-runtime";
 import {
   createWorkflowSchema,
   updateWorkflowSchema,
 } from "@researchflow/shared";
+import { parseJsonBody } from "../http/json";
 
 export const workflowsRouter = new Hono();
 
@@ -12,11 +14,17 @@ workflowsRouter.get("/", async (c) => {
   try {
     const db = await getDb();
     const all = await db
-      .select()
+      .select({
+        id: workflows.id,
+        name: workflows.name,
+        createdAt: workflows.createdAt,
+        updatedAt: workflows.updatedAt,
+      })
       .from(workflows)
       .orderBy(desc(workflows.updatedAt));
     return c.json(all);
-  } catch {
+  } catch (error) {
+    console.error("[workflows] list failed:", error);
     return c.json({ error: "Failed to fetch workflows" }, 500);
   }
 });
@@ -24,14 +32,8 @@ workflowsRouter.get("/", async (c) => {
 workflowsRouter.post("/", async (c) => {
   try {
     const db = await getDb();
-    const body = await c.req.json();
-    const parsed = createWorkflowSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, createWorkflowSchema);
+    if (!parsed.ok) return parsed.response;
     const data = parsed.data;
     const now = Date.now();
     const id = crypto.randomUUID();
@@ -72,14 +74,8 @@ workflowsRouter.put("/:id", async (c) => {
   try {
     const id = c.req.param("id");
     const db = await getDb();
-    const body = await c.req.json();
-    const parsed = updateWorkflowSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, updateWorkflowSchema);
+    if (!parsed.ok) return parsed.response;
     const data = parsed.data;
     const updates: Record<string, unknown> = { updatedAt: Date.now() };
     if (data.name !== undefined) updates.name = data.name;
@@ -104,12 +100,9 @@ workflowsRouter.put("/:id", async (c) => {
 workflowsRouter.delete("/:id", async (c) => {
   try {
     const id = c.req.param("id");
-    const db = await getDb();
-    const [deleted] = await db
-      .delete(workflows)
-      .where(eq(workflows.id, id))
-      .returning();
-    if (!deleted) return c.json({ error: "Workflow not found" }, 404);
+    if (!(await deleteWorkflow(id))) {
+      return c.json({ error: "Workflow not found" }, 404);
+    }
     return c.json({ success: true });
   } catch {
     return c.json({ error: "Failed to delete workflow" }, 500);
