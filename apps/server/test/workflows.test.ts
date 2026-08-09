@@ -1,6 +1,6 @@
 // In-memory SQLite for tests. Must be set before the db module is dynamically imported.
 process.env.DATABASE_URL = ":memory:";
-process.env.UPLOAD_DIR = "/private/tmp/researchflow-upload-tests";
+process.env.UPLOAD_DIR = `${process.env.RUNNER_TEMP ?? "/tmp"}/researchflow-upload-tests-${process.pid}`;
 
 import { describe, it, expect, beforeAll } from "bun:test";
 import { Hono } from "hono";
