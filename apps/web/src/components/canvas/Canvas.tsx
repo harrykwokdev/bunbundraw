@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Tldraw, useEditor } from 'tldraw';
 import 'tldraw/tldraw.css';
@@ -6,29 +6,95 @@ import { DataNodeShapeUtil } from './shapes/DataNodeShape';
 import { FunctionNodeShapeUtil } from './shapes/FunctionNodeShape';
 import { Toolbar } from './Toolbar';
 import { CustomMainMenu } from './CustomMainMenu';
-import { NodeDetail } from '../panels/NodeDetail';
 import { ConnectionOverlay } from './ConnectionOverlay';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { useWorkflowStore } from '@/store/workflow-store';
 import { useCanvasNodes } from './hooks/useCanvasNodes';
-import { useNodeExecution } from './hooks/useNodeExecution';
+import { syncGraph, useNodeExecution } from './hooks/useNodeExecution';
+import { invalidateDownstreamNodes } from './graph-state';
+import type { WorkflowFlushRequest } from '@/lib/workflows';
 
 const shapeUtils = [DataNodeShapeUtil, FunctionNodeShapeUtil];
 
+const NodeDetail = lazy(() =>
+  import('../panels/NodeDetail').then((module) => ({
+    default: module.NodeDetail,
+  })),
+);
+
 const SAVE_DEBOUNCE_MS = 1000;
+
+function WorkflowStatusBar() {
+  const workflowName = useWorkflowStore((state) => state.workflowName);
+  const saveStatus = useWorkflowStore((state) => state.saveStatus);
+  const saveError = useWorkflowStore((state) => state.saveError);
+
+  const statusLabel =
+    saveStatus === 'saving'
+      ? '保存中…'
+      : saveStatus === 'saved'
+        ? '已保存'
+        : saveStatus === 'error'
+          ? '保存失败'
+          : '自动保存';
+
+  return (
+    <div
+      role="status"
+      title={saveError ?? undefined}
+      style={{
+        position: 'absolute',
+        top: 12,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 950,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        maxWidth: 'min(460px, calc(100vw - 24px))',
+        padding: '7px 12px',
+        borderRadius: 9,
+        border: '1px solid var(--rf-border)',
+        background: 'rgba(255, 255, 255, 0.94)',
+        boxShadow: 'var(--rf-shadow)',
+        fontFamily: 'var(--rf-font-sans)',
+        pointerEvents: 'none',
+      }}
+    >
+      <strong style={{ fontSize: 12, color: 'var(--rf-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {workflowName || '未命名工作流'}
+      </strong>
+      <span style={{ width: 1, height: 12, background: 'var(--rf-border)', flexShrink: 0 }} />
+      <span style={{
+        fontSize: 11,
+        color: saveStatus === 'error' ? 'var(--rf-error)' : saveStatus === 'saved' ? 'var(--rf-success)' : 'var(--rf-text-dim)',
+        whiteSpace: 'nowrap',
+      }}>
+        {statusLabel}
+      </span>
+    </div>
+  );
+}
 
 function CanvasInner() {
   const editor = useEditor();
   const { getNodes, getNode, updateNodeProps } = useCanvasNodes();
   const { runNode, cancelNode } = useNodeExecution({ editor, getNodes, getNode, updateNodeProps });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeRevision, setSelectedNodeRevision] = useState(0);
   const prevLenRef = useRef(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blankSnapshotRef = useRef(editor.store.getStoreSnapshot());
+  const hydratingRef = useRef(false);
+  const hydratedWorkflowIdRef = useRef<string | null>(null);
 
   const connections = useWorkflowStore((s) => s.connections);
   const workflowId = useWorkflowStore((s) => s.workflowId);
   const pendingSnapshot = useWorkflowStore((s) => s.pendingSnapshot);
+  const setSaveStatus = useWorkflowStore((s) => s.setSaveStatus);
   const selectedNode = selectedNodeId ? getNode(selectedNodeId) : null;
+
+  void selectedNodeRevision;
 
   useEffect(() => {
     const handler = () => {
@@ -38,7 +104,7 @@ function CanvasInner() {
         const shape = editor.getShape(shapeId);
         if (shape && (shape.type === 'data-node' || shape.type === 'function-node')) {
           const moduleType = (shape.props as Record<string, unknown>).moduleType as string;
-          if (moduleType === 'text-input' || moduleType === 'image-input') {
+          if (moduleType === 'text-input') {
             setSelectedNodeId(null);
           } else {
             setSelectedNodeId(shape.id);
@@ -64,71 +130,91 @@ function CanvasInner() {
   }, [editor]);
 
   useEffect(() => {
-    if (!pendingSnapshot) return;
+    if (!selectedNodeId) return;
+    const unlisten = editor.store.listen(() => {
+      setSelectedNodeRevision((revision) => revision + 1);
+    }, { scope: 'document' });
+    return unlisten;
+  }, [editor, selectedNodeId]);
 
+  useEffect(() => {
+    if (!pendingSnapshot || pendingSnapshot.workflowId !== workflowId) return;
+
+    hydratingRef.current = true;
     try {
-      const snap = pendingSnapshot as { store?: Record<string, unknown> };
-      if (snap.store && typeof snap.store === 'object') {
+      const snap = pendingSnapshot.snapshot as { store?: Record<string, unknown> } | null;
+      if (snap?.store && typeof snap.store === 'object') {
         editor.store.loadStoreSnapshot(
           snap as Parameters<typeof editor.store.loadStoreSnapshot>[0]
         );
+      } else {
+        editor.store.loadStoreSnapshot(blankSnapshotRef.current);
       }
+      editor.selectNone();
+      setSelectedNodeId(null);
+      hydratedWorkflowIdRef.current = workflowId;
     } finally {
       useWorkflowStore.getState().setPendingSnapshot(null);
+      queueMicrotask(() => {
+        hydratingRef.current = false;
+      });
     }
-  }, [editor, pendingSnapshot]);
+  }, [editor, pendingSnapshot, workflowId]);
+
+  const persistWorkflow = useCallback(async () => {
+    if (!workflowId || hydratedWorkflowIdRef.current !== workflowId) return;
+    const snapshot = editor.store.getStoreSnapshot();
+    setSaveStatus('saving');
+    try {
+      await syncGraph(workflowId, getNodes(), snapshot);
+      setSaveStatus('saved');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '保存画布失败';
+      setSaveStatus('error', message);
+      throw error;
+    }
+  }, [editor, getNodes, setSaveStatus, workflowId]);
+
+  useEffect(() => {
+    const flush = (event: Event) => {
+      const request = (event as CustomEvent<WorkflowFlushRequest>).detail;
+      request.handled = true;
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      void persistWorkflow().then(request.resolve, request.reject);
+    };
+    window.addEventListener('researchflow-save-now', flush);
+    return () => window.removeEventListener('researchflow-save-now', flush);
+  }, [persistWorkflow]);
+
+  const schedulePersist = useCallback(() => {
+    if (hydratingRef.current || hydratedWorkflowIdRef.current !== workflowId) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void persistWorkflow().catch((error) => {
+        console.error('[API] Failed to persist workflow:', error);
+      });
+    }, SAVE_DEBOUNCE_MS);
+  }, [persistWorkflow, workflowId]);
 
   useEffect(() => {
     if (!workflowId) return;
-
-    const handler = () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        const snapshot = editor.store.getStoreSnapshot();
-        fetch(`/api/workflows/${workflowId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ canvasState: snapshot }),
-        }).catch((err) => { console.error('[API] Failed to save workflow canvas:', err); });
-      }, SAVE_DEBOUNCE_MS);
-    };
-
-    editor.on('change', handler);
+    const unlisten = editor.store.listen(schedulePersist, { scope: 'document' });
     return () => {
-      editor.off('change', handler);
+      unlisten();
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [editor, workflowId]);
+  }, [editor, schedulePersist, workflowId]);
 
-  const prevConnIdsRef = useRef<Set<string>>(new Set());
-
+  const previousConnectionsRef = useRef(connections);
   useEffect(() => {
-    if (!workflowId) return;
-
-    const currentIds = new Set(connections.map((c) => c.id));
-    const prevIds = prevConnIdsRef.current;
-
-    const added = connections.filter((c) => !prevIds.has(c.id));
-    const removed = [...prevIds].filter((id) => !currentIds.has(id));
-
-    prevConnIdsRef.current = currentIds;
-
-    for (const conn of added) {
-      fetch('/api/connections', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...conn, workflowId }),
-      }).catch((err) => { console.error('[API] Failed to create connection:', err); });
-    }
-
-    for (const id of removed) {
-      fetch('/api/connections', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      }).catch((err) => { console.error('[API] Failed to delete connection:', err); });
-    }
-  }, [connections, workflowId]);
+    if (previousConnectionsRef.current === connections) return;
+    previousConnectionsRef.current = connections;
+    schedulePersist();
+  }, [connections, schedulePersist]);
 
   const handleClose = useCallback(() => {
     setSelectedNodeId(null);
@@ -136,8 +222,30 @@ function CanvasInner() {
   }, [editor]);
 
   const handleUpdateConfig = useCallback((nodeId: string, config: Record<string, unknown>) => {
-    updateNodeProps(nodeId, { config });
-  }, [updateNodeProps]);
+    updateNodeProps(nodeId, {
+      config,
+      status: 'idle',
+      outputData: '',
+      errorMessage: '',
+    });
+    invalidateDownstreamNodes(editor, nodeId);
+  }, [editor, updateNodeProps]);
+
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>('[data-canvas-drop-zone]');
+    if (!root) return;
+    const updateCanvasWidth = () => {
+      root.style.width = selectedNode && window.innerWidth >= 760
+        ? 'calc(100% - min(480px, 100vw))'
+        : '100%';
+    };
+    updateCanvasWidth();
+    window.addEventListener('resize', updateCanvasWidth);
+    return () => {
+      window.removeEventListener('resize', updateCanvasWidth);
+      root.style.width = '100%';
+    };
+  }, [editor, selectedNodeId]);
 
   const [isDragging, setIsDragging] = useState(false);
   const [dragColor, setDragColor] = useState('#3b82f6');
@@ -238,6 +346,7 @@ function CanvasInner() {
 
   return (
     <>
+      <WorkflowStatusBar />
       <Toolbar onAddNode={handleAddNode} />
       <ConnectionOverlay />
       {createPortal(<SettingsPanel />, document.body)}
@@ -270,14 +379,16 @@ function CanvasInner() {
         </div>
       )}
       {selectedNode && createPortal(
-        <NodeDetail
-          node={selectedNode}
-          onClose={handleClose}
-          onExecute={runNode}
-          onCancel={cancelNode}
-          onUpdateConfig={handleUpdateConfig}
-          updateNodeProps={updateNodeProps}
-        />,
+        <Suspense fallback={null}>
+          <NodeDetail
+            node={selectedNode}
+            onClose={handleClose}
+            onExecute={runNode}
+            onCancel={cancelNode}
+            onUpdateConfig={handleUpdateConfig}
+            updateNodeProps={updateNodeProps}
+          />
+        </Suspense>,
         document.body
       )}
     </>
@@ -293,7 +404,8 @@ export function Canvas() {
     >
       <Tldraw
         shapeUtils={shapeUtils}
-        components={{ MainMenu: CustomMainMenu }}
+        licenseKey={import.meta.env.VITE_TLDRAW_LICENSE_KEY || undefined}
+        components={{ MainMenu: CustomMainMenu, StylePanel: null }}
       >
         <CanvasInner />
       </Tldraw>

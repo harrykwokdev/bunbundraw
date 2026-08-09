@@ -1,7 +1,5 @@
 import { Hono } from "hono";
-import { join } from "path";
-
-const UPLOADS_DIR = join(process.cwd(), "uploads");
+import { getStoredFilePath } from "@researchflow/agent-runtime";
 
 export const filesRouter = new Hono();
 
@@ -15,7 +13,7 @@ filesRouter.get("/:path", async (c) => {
     return c.json({ error: "Invalid path" }, 400);
   }
 
-  const file = Bun.file(join(UPLOADS_DIR, filePath));
+  const file = Bun.file(getStoredFilePath(filePath));
   if (!(await file.exists())) {
     return c.json({ error: "File not found" }, 404);
   }

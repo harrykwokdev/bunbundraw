@@ -1,42 +1,72 @@
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
-export const workflows = sqliteTable("workflows", {
-  id: text("id").primaryKey(),
-  name: text("name").default("Untitled Workflow"),
-  createdAt: integer("created_at"),
-  updatedAt: integer("updated_at"),
-  canvasState: text("canvas_state"),
-});
+export const workflows = sqliteTable(
+  "workflows",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").default("Untitled Workflow"),
+    createdAt: integer("created_at"),
+    updatedAt: integer("updated_at"),
+    canvasState: text("canvas_state"),
+  },
+  (table) => [index("workflows_updated_at_idx").on(table.updatedAt)],
+);
 
-export const nodes = sqliteTable("nodes", {
-  id: text("id").primaryKey(),
-  workflowId: text("workflow_id")
-    .notNull()
-    .references(() => workflows.id),
-  type: text("type").notNull(),
-  positionX: real("position_x").notNull(),
-  positionY: real("position_y").notNull(),
-  config: text("config"),
-  inputData: text("input_data"),
-  outputData: text("output_data"),
-  status: text("status").default("idle"),
-  errorMessage: text("error_message"),
-});
+export const nodes = sqliteTable(
+  "nodes",
+  {
+    id: text("id").primaryKey(),
+    workflowId: text("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    positionX: real("position_x").notNull(),
+    positionY: real("position_y").notNull(),
+    config: text("config"),
+    inputData: text("input_data"),
+    outputData: text("output_data"),
+    status: text("status").default("idle"),
+    errorMessage: text("error_message"),
+  },
+  (table) => [index("nodes_workflow_id_idx").on(table.workflowId)],
+);
 
-export const connections = sqliteTable("connections", {
-  id: text("id").primaryKey(),
-  workflowId: text("workflow_id")
-    .notNull()
-    .references(() => workflows.id),
-  sourceNodeId: text("source_node_id")
-    .notNull()
-    .references(() => nodes.id),
-  sourcePort: text("source_port").notNull(),
-  targetNodeId: text("target_node_id")
-    .notNull()
-    .references(() => nodes.id),
-  targetPort: text("target_port").notNull(),
-});
+export const connections = sqliteTable(
+  "connections",
+  {
+    id: text("id").primaryKey(),
+    workflowId: text("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    sourceNodeId: text("source_node_id")
+      .notNull()
+      .references(() => nodes.id, { onDelete: "cascade" }),
+    sourcePort: text("source_port").notNull(),
+    targetNodeId: text("target_node_id")
+      .notNull()
+      .references(() => nodes.id, { onDelete: "cascade" }),
+    targetPort: text("target_port").notNull(),
+  },
+  (table) => [
+    index("connections_workflow_id_idx").on(table.workflowId),
+    index("connections_source_node_id_idx").on(table.sourceNodeId),
+    index("connections_target_node_id_idx").on(table.targetNodeId),
+    uniqueIndex("connections_unique_edge_idx").on(
+      table.workflowId,
+      table.sourceNodeId,
+      table.sourcePort,
+      table.targetNodeId,
+      table.targetPort,
+    ),
+  ],
+);
 
 /**
  * Cross-workflow knowledge library.
@@ -48,23 +78,37 @@ export const connections = sqliteTable("connections", {
  * `workflowId` is intentionally nullable — items can outlive the workflow
  * that produced them, which is the whole point of a library.
  */
-export const libraryItems = sqliteTable("library_items", {
-  id: text("id").primaryKey(),
-  workflowId: text("workflow_id"),
-  source: text("source").notNull(),
-  title: text("title").notNull(),
-  content: text("content").notNull(),
-  tags: text("tags").default("[]"),
-  metadata: text("metadata"),
-  createdAt: integer("created_at"),
-});
+export const libraryItems = sqliteTable(
+  "library_items",
+  {
+    id: text("id").primaryKey(),
+    workflowId: text("workflow_id"),
+    source: text("source").notNull(),
+    title: text("title").notNull(),
+    content: text("content").notNull(),
+    tags: text("tags").default("[]"),
+    metadata: text("metadata"),
+    createdAt: integer("created_at"),
+  },
+  (table) => [
+    index("library_items_source_idx").on(table.source),
+    index("library_items_workflow_id_idx").on(table.workflowId),
+    index("library_items_created_at_idx").on(table.createdAt),
+  ],
+);
 
-export const files = sqliteTable("files", {
-  id: text("id").primaryKey(),
-  nodeId: text("node_id").references(() => nodes.id),
-  fileName: text("file_name").notNull(),
-  filePath: text("file_path").notNull(),
-  fileType: text("file_type").notNull(),
-  extractedText: text("extracted_text"),
-  metadata: text("metadata"),
-});
+export const files = sqliteTable(
+  "files",
+  {
+    id: text("id").primaryKey(),
+    nodeId: text("node_id").references(() => nodes.id, {
+      onDelete: "cascade",
+    }),
+    fileName: text("file_name").notNull(),
+    filePath: text("file_path").notNull(),
+    fileType: text("file_type").notNull(),
+    extractedText: text("extracted_text"),
+    metadata: text("metadata"),
+  },
+  (table) => [index("files_node_id_idx").on(table.nodeId)],
+);

@@ -1,13 +1,28 @@
-import { useEffect, useState } from "react";
-import { Canvas } from "@/components/canvas/Canvas";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { DemoBanner } from "@/components/DemoBanner";
+import { createWorkflow, listWorkflows, loadWorkflow } from "@/lib/workflows";
 import { useWorkflowStore } from "@/store/workflow-store";
 
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "1";
+const canvasModule = import("@/components/canvas/Canvas");
+const Canvas = lazy(() =>
+  canvasModule.then((module) => ({ default: module.Canvas })),
+);
+
+function LoadingScreen() {
+  return (
+    <main className="h-screen w-screen overflow-hidden flex items-center justify-center bg-[#0a0a1a]">
+      <div style={{ color: "#6a6a8a", fontFamily: "system-ui", fontSize: 14 }}>
+        正在加载 ResearchFlow…
+      </div>
+    </main>
+  );
+}
 
 export default function App() {
-  const setWorkflowId = useWorkflowStore((s) => s.setWorkflowId);
+  const activateWorkflow = useWorkflowStore((s) => s.activateWorkflow);
   const [ready, setReady] = useState(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -17,32 +32,31 @@ export default function App() {
       // workflow API roundtrip and seed a local-only workflow id. The canvas
       // still renders; downstream API calls will fail with caught errors.
       if (DEMO_MODE) {
-        setWorkflowId(`demo-${crypto.randomUUID().slice(0, 8)}`);
+        activateWorkflow({
+          id: `demo-${crypto.randomUUID().slice(0, 8)}`,
+          name: "演示工作流",
+          snapshot: null,
+          connections: [],
+        });
         setReady(true);
         return;
       }
 
       try {
-        const listRes = await fetch("/api/workflows");
-        if (!listRes.ok) throw new Error("Failed to fetch workflows");
-        const workflows = await listRes.json();
+        const workflows = await listWorkflows();
 
         if (cancelled) return;
 
-        if (Array.isArray(workflows) && workflows.length > 0) {
-          setWorkflowId(workflows[0].id);
-        } else {
-          const createRes = await fetch("/api/workflows", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: "My Workflow" }),
-          });
-          if (!createRes.ok) throw new Error("Failed to create workflow");
-          const created = await createRes.json();
-          setWorkflowId(created.id);
-        }
+        const bundle = workflows.length > 0
+          ? await loadWorkflow(workflows[0].id)
+          : await createWorkflow("我的工作流");
+
+        if (!cancelled) activateWorkflow(bundle);
       } catch (err) {
         console.error("Workflow init failed:", err);
+        if (!cancelled) {
+          setStartupError(err instanceof Error ? err.message : "应用初始化失败");
+        }
       } finally {
         if (!cancelled) setReady(true);
       }
@@ -52,22 +66,48 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [setWorkflowId]);
+  }, [activateWorkflow]);
 
   if (!ready) {
+    return <LoadingScreen />;
+  }
+
+  if (startupError) {
     return (
-      <main className="h-screen w-screen overflow-hidden flex items-center justify-center bg-[#0a0a1a]">
-        <div style={{ color: "#6a6a8a", fontFamily: "system-ui", fontSize: 14 }}>
-          Loading...
+      <main className="h-screen w-screen flex items-center justify-center bg-[#f8fafc] px-6">
+        <div style={{ maxWidth: 460, textAlign: "center", fontFamily: "system-ui" }}>
+          <div style={{ fontSize: 18, fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>
+            无法打开 ResearchFlow
+          </div>
+          <div style={{ fontSize: 13, lineHeight: 1.6, color: "#64748b", marginBottom: 18 }}>
+            {startupError}
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              padding: "9px 18px",
+              borderRadius: 8,
+              border: "none",
+              background: "#2563eb",
+              color: "white",
+              cursor: "pointer",
+              fontWeight: 600,
+            }}
+          >
+            重新加载
+          </button>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="h-screen w-screen overflow-hidden">
-      {DEMO_MODE && <DemoBanner />}
-      <Canvas />
-    </main>
+    <Suspense fallback={<LoadingScreen />}>
+      <main className="h-screen w-screen overflow-hidden">
+        {DEMO_MODE && <DemoBanner />}
+        <Canvas />
+      </main>
+    </Suspense>
   );
 }

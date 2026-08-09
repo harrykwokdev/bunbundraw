@@ -14,6 +14,7 @@ import { STATUS_CONFIG, getNodeColors, hexToLightTint, nodeContentStyle } from '
 import { useWorkflowStore } from '@/store/workflow-store';
 import { parseLLMOutput, getOutputSummary } from '@researchflow/agent-runtime/output-parser';
 import { ScrollableContainer } from './ScrollableContainer';
+import { addConnectionIfAbsent, invalidateNodeAndDownstream } from '../graph-state';
 
 export type FunctionNodeShape = TLBaseShape<
   'function-node',
@@ -238,13 +239,14 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
                 try {
                   const sourceMod = getModule(conn.sourceModuleType);
                   if (sourceMod.outputType !== null && canConnect(sourceMod.outputType, moduleType)) {
-                    store.addConnection({
+                    const added = addConnectionIfAbsent({
                       id: crypto.randomUUID(),
                       sourceNodeId: conn.sourceNodeId,
                       sourcePort: conn.sourcePort,
                       targetNodeId: shape.id,
                       targetPort: 'in',
                     });
+                    if (added) invalidateNodeAndDownstream(this.editor, shape.id);
                   }
                 } catch {}
               }
@@ -357,13 +359,14 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
                   try {
                     const sourceMod = getModule(conn.sourceModuleType);
                     if (sourceMod.outputType !== null && canConnect(sourceMod.outputType, moduleType)) {
-                      store.addConnection({
+                      const added = addConnectionIfAbsent({
                         id: crypto.randomUUID(),
                         sourceNodeId: conn.sourceNodeId,
                         sourcePort: conn.sourcePort,
                         targetNodeId: shape.id,
                         targetPort: 'in',
                       });
+                      if (added) invalidateNodeAndDownstream(this.editor, shape.id);
                     }
                   } catch {}
                 }

@@ -1,6 +1,12 @@
 import { Hono } from "hono";
-import { desc, eq, like, or, sql } from "drizzle-orm";
-import { getDb, libraryItems } from "@researchflow/db";
+import {
+  createLibraryItem,
+  deleteLibraryItem,
+  listLibraryItems,
+  searchLibraryItems,
+} from "@researchflow/agent-runtime";
+import { createLibraryItemSchema } from "@researchflow/shared";
+import { parseJsonBody } from "../http/json";
 
 export const libraryRouter = new Hono();
 
@@ -9,15 +15,10 @@ export const libraryRouter = new Hono();
  * List most recent items, optionally filtered by ?source= or ?workflowId=.
  */
 libraryRouter.get("/", async (c) => {
-  const db = await getDb();
   const source = c.req.query("source");
   const workflowId = c.req.query("workflowId");
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
-
-  let q = db.select().from(libraryItems).$dynamic();
-  if (source) q = q.where(eq(libraryItems.source, source));
-  else if (workflowId) q = q.where(eq(libraryItems.workflowId, workflowId));
-  const rows = await q.orderBy(desc(libraryItems.createdAt)).limit(limit);
+  const rows = await listLibraryItems({ source, workflowId, limit });
   return c.json({ items: rows });
 });
 
@@ -27,30 +28,10 @@ libraryRouter.get("/", async (c) => {
  * Returns the inserted row.
  */
 libraryRouter.post("/", async (c) => {
-  const body = await c.req.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return c.json({ error: "Invalid body" }, 400);
-  }
-  const { source, title, content } = body as Record<string, unknown>;
-  if (typeof source !== "string" || typeof title !== "string" || typeof content !== "string") {
-    return c.json({ error: "source/title/content are required strings" }, 400);
-  }
+  const parsed = await parseJsonBody(c, createLibraryItemSchema);
+  if (!parsed.ok) return parsed.response;
 
-  const db = await getDb();
-  const id = (body.id as string) || crypto.randomUUID();
-  const tags = Array.isArray(body.tags) ? JSON.stringify(body.tags) : "[]";
-  const metadata = body.metadata ? JSON.stringify(body.metadata) : null;
-  const row = {
-    id,
-    workflowId: (body.workflowId as string) || null,
-    source,
-    title,
-    content,
-    tags,
-    metadata,
-    createdAt: Date.now(),
-  };
-  await db.insert(libraryItems).values(row);
+  const row = await createLibraryItem(parsed.data);
   return c.json({ item: row }, 201);
 });
 
@@ -68,38 +49,8 @@ libraryRouter.get("/search", async (c) => {
   const topK = Math.min(Math.max(Number(c.req.query("topK") ?? 10) || 10, 1), 50);
   if (!q) return c.json({ items: [] });
 
-  const tokens = q.split(/\s+/).filter((t) => t.length > 0).slice(0, 8);
-  if (tokens.length === 0) return c.json({ items: [] });
-
-  const db = await getDb();
-  const conditions = tokens.flatMap((tok) => {
-    const pat = `%${tok}%`;
-    return [
-      like(libraryItems.title, pat),
-      like(libraryItems.content, pat),
-    ];
-  });
-  const rows = await db
-    .select()
-    .from(libraryItems)
-    .where(or(...conditions))
-    .orderBy(desc(libraryItems.createdAt))
-    .limit(200);
-
-  const scored = rows
-    .map((r) => {
-      const hay = (r.title + " " + r.content).toLowerCase();
-      let score = 0;
-      for (const t of tokens) {
-        if (hay.includes(t.toLowerCase())) score++;
-      }
-      return { row: r, score };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, topK)
-    .map((x) => x.row);
-
-  return c.json({ items: scored });
+  const items = await searchLibraryItems(q, topK);
+  return c.json({ items });
 });
 
 /**
@@ -107,10 +58,6 @@ libraryRouter.get("/search", async (c) => {
  */
 libraryRouter.delete("/:id", async (c) => {
   const id = c.req.param("id");
-  const db = await getDb();
-  await db.delete(libraryItems).where(eq(libraryItems.id, id));
+  await deleteLibraryItem(id);
   return c.json({ ok: true });
 });
-
-// Re-export to silence unused-import lint when sql isn't directly referenced.
-void sql;

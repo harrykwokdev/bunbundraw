@@ -12,7 +12,6 @@ import { parseLLMOutput } from "../output-parser";
 const KNOWN_DATA_TYPES = new Set([
   "text-input",
   "pdf-input",
-  "image-input",
   "arxiv-search",
   "web-fetch",
 ]);

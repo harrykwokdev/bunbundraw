@@ -3,25 +3,15 @@ import { streamSSE } from "hono/streaming";
 import { executeFromNode } from "@researchflow/agent-runtime";
 import { executeRequestSchema } from "@researchflow/shared";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
+import { parseJsonBody } from "../http/json";
 
 export const executeRouter = new Hono();
 
 executeRouter.use("*", rateLimitMiddleware(10, 60_000));
 
 executeRouter.post("/", async (c) => {
-  const body = await c.req.json().catch(() => null);
-  if (!body) return c.json({ error: "Invalid JSON body" }, 400);
-
-  const parsed = executeRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: "Invalid input",
-        details: parsed.error.issues.map((i) => i.message).join(", "),
-      },
-      400,
-    );
-  }
+  const parsed = await parseJsonBody(c, executeRequestSchema);
+  if (!parsed.ok) return parsed.response;
   const { workflowId, nodeId, llmSettings, slotLlmSettings, customPrompts } =
     parsed.data;
 

@@ -15,7 +15,7 @@ A visual research agent (可视化科研 Agent). Drag nodes onto an infinite can
 
 ## What it can do
 
-- 📄 Read your PDFs / text / images
+- 📄 Read your PDFs and text
 - 🔬 Fetch papers from arXiv, scrape web pages
 - 📚 Build a cross-workflow library and search it later
 - 🧭 Take a free-form research goal and auto-plan a DAG of nodes
@@ -78,8 +78,7 @@ Requires [Bun](https://bun.sh) 1.3+.
 
 ```bash
 bun install
-bun run db:push        # create local SQLite at ./data/researchflow.db
-bun run dev            # Vite :3000 + Hono :3001 concurrently
+bun run dev            # migrations run automatically; Vite :3000 + Hono :3001
 ```
 
 Open [http://localhost:3000](http://localhost:3000). API keys are entered in the in-app **Settings** panel and stored in browser localStorage.
@@ -96,7 +95,8 @@ Open [http://localhost:3000](http://localhost:3000). API keys are entered in the
 | `bun run test` | `bun test` — runs `*.test.ts` across all packages |
 | `bun run typecheck` | `tsc --noEmit` for the whole workspace |
 | `bun run lint` | ESLint over `apps/` + `packages/` |
-| `bun run db:push` | Apply Drizzle schema → SQLite (creates `./data/` if missing) |
+| `bun run db:generate` | Generate a tracked Drizzle migration after schema changes |
+| `bun run db:migrate` | Apply tracked migrations manually (the server also runs them on startup) |
 
 ## Features
 
@@ -105,7 +105,6 @@ Open [http://localhost:3000](http://localhost:3000). API keys are entered in the
 **Data sources** (no LLM required)
 - 📄 `pdf-input` — upload PDF, extract text (unpdf, no native deps)
 - 📝 `text-input` — paste raw text
-- 🖼️ `image-input` — upload image
 - 🔬 `arxiv-search` — query arXiv API, return top-K papers with abstracts
 - 🌐 `web-fetch` — download URL, strip boilerplate, extract main text
 - 📚 `library-search` — full-text search the cross-workflow library
@@ -129,7 +128,7 @@ Open [http://localhost:3000](http://localhost:3000). API keys are entered in the
 - **SSE streaming** for both `/api/execute` (workflow runs) and `/api/llm/stream` (direct chat).
 - **Workflow management**: create, switch, delete, import (JSON), export (JSON).
 - **Cross-workflow library**: items outlive the workflow that produced them; keyword-ranked search.
-- **File uploads**: PDF (text extraction via unpdf), text, images. Cascade-deleted when the owning node is removed.
+- **File uploads**: PDF (text extraction via unpdf). Files are cascade-deleted when the owning node is removed.
 - **Cycle detection**: the scheduler rejects cyclic graphs before execution.
 - **Abort signal**: `/api/execute` honors `request.signal` so the UI's "cancel" button actually stops in-flight LLM calls.
 
@@ -144,7 +143,7 @@ All endpoints live on the Hono server (`:3001` in dev; same port as web in prod)
 | `/api/workflows/:id` | GET / PUT / DELETE | Read / update / delete a workflow |
 | `/api/nodes` | POST / PUT / DELETE | Manage nodes (single) |
 | `/api/nodes/:workflowId` | GET | List all nodes for a workflow |
-| `/api/nodes/batch` | POST | Bulk upsert nodes |
+| `/api/nodes/sync` | POST | Atomically synchronize the current nodes and connections |
 | `/api/connections` | GET / POST / DELETE | Manage connections |
 | `/api/execute` | POST | Execute from a node (SSE response) |
 | `/api/upload` | POST | Upload a file (multipart form) |

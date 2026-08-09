@@ -7,7 +7,7 @@ export interface WorkflowNode {
   y: number;
   w: number;
   h: number;
-  status: "idle" | "uploading" | "queued" | "running" | "done" | "error";
+  status: "idle" | "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
   inputData: unknown;
   outputData: unknown;
   config: Record<string, unknown>;
@@ -22,17 +22,35 @@ export interface WorkflowConnection {
   targetPort: string;
 }
 
+export type SaveStatus = "idle" | "saving" | "saved" | "error";
+
+export interface PendingWorkflowSnapshot {
+  workflowId: string;
+  snapshot: unknown | null;
+}
+
 export type ConnectingState =
   | { active: false }
   | { active: true; sourceNodeId: string; sourceModuleType: string; sourcePort: string; mouseX: number; mouseY: number };
 
 interface WorkflowState {
   workflowId: string | null;
+  workflowName: string;
   connections: WorkflowConnection[];
   connecting: ConnectingState;
-  pendingSnapshot: unknown;
-  setPendingSnapshot: (snapshot: unknown) => void;
+  pendingSnapshot: PendingWorkflowSnapshot | null;
+  saveStatus: SaveStatus;
+  saveError: string | null;
+  activateWorkflow: (input: {
+    id: string;
+    name: string;
+    snapshot: unknown | null;
+    connections: WorkflowConnection[];
+  }) => void;
+  clearWorkflow: () => void;
+  setPendingSnapshot: (snapshot: PendingWorkflowSnapshot | null) => void;
   setWorkflowId: (id: string) => void;
+  setSaveStatus: (status: SaveStatus, error?: string | null) => void;
   addConnection: (conn: WorkflowConnection) => void;
   removeConnection: (id: string) => void;
   setConnections: (connections: WorkflowConnection[]) => void;
@@ -43,13 +61,41 @@ interface WorkflowState {
 
 export const useWorkflowStore = create<WorkflowState>((set) => ({
   workflowId: null,
+  workflowName: "",
   connections: [],
   connecting: { active: false },
   pendingSnapshot: null,
+  saveStatus: "idle",
+  saveError: null,
 
   setPendingSnapshot: (snapshot) => set({ pendingSnapshot: snapshot }),
 
   setWorkflowId: (id) => set({ workflowId: id }),
+
+  activateWorkflow: ({ id, name, snapshot, connections }) =>
+    set({
+      workflowId: id,
+      workflowName: name,
+      connections,
+      connecting: { active: false },
+      pendingSnapshot: { workflowId: id, snapshot },
+      saveStatus: "idle",
+      saveError: null,
+    }),
+
+  clearWorkflow: () =>
+    set({
+      workflowId: null,
+      workflowName: "",
+      connections: [],
+      connecting: { active: false },
+      pendingSnapshot: null,
+      saveStatus: "idle",
+      saveError: null,
+    }),
+
+  setSaveStatus: (saveStatus, error = null) =>
+    set({ saveStatus, saveError: error }),
 
   addConnection: (conn) =>
     set((state) => ({ connections: [...state.connections, conn] })),

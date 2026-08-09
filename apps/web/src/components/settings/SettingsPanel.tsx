@@ -104,41 +104,60 @@ function ConfigCard({ config, onUpdate, onRemove }: {
           alignItems: 'center',
           padding: '8px 10px',
           gap: 8,
-          cursor: 'pointer',
         }}
-        onClick={() => setExpanded(!expanded)}
       >
-        <span style={{
-          width: 8,
-          height: 8,
-          borderRadius: '50%',
-          backgroundColor: dotColor[status],
-          flexShrink: 0,
-        }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span>{providerLabel}</span>
-            <span style={{ color: '#94a3b8', fontWeight: 400 }}>·</span>
-            <span style={{ color: '#64748b', fontWeight: 400 }}>{config.model || '未设置'}</span>
-          </div>
-          {config.baseUrl && (
-            <div style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {config.baseUrl}
-            </div>
-          )}
-        </div>
-        {status !== 'unknown' && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? '收起' : '展开'} ${providerLabel} 配置`}
+          onClick={() => setExpanded(!expanded)}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            border: 'none',
+            backgroundColor: 'transparent',
+            padding: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            textAlign: 'left',
+            cursor: 'pointer',
+            fontFamily: 'inherit',
+          }}
+        >
           <span style={{
-            fontSize: 9,
-            color: status === 'ok' ? '#16a34a' : status === 'error' ? '#dc2626' : '#d97706',
-            fontWeight: 500,
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            backgroundColor: dotColor[status],
             flexShrink: 0,
-          }}>
-            {statusLabel[status]}
-          </span>
-        )}
+          }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span>{providerLabel}</span>
+              <span style={{ color: '#94a3b8', fontWeight: 400 }}>·</span>
+              <span style={{ color: '#64748b', fontWeight: 400 }}>{config.model || '未设置'}</span>
+            </div>
+            {config.baseUrl && (
+              <div style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {config.baseUrl}
+              </div>
+            )}
+          </div>
+          {status !== 'unknown' && (
+            <span style={{
+              fontSize: 9,
+              color: status === 'ok' ? '#16a34a' : status === 'error' ? '#dc2626' : '#d97706',
+              fontWeight: 500,
+              flexShrink: 0,
+            }}>
+              {statusLabel[status]}
+            </span>
+          )}
+        </button>
         <button
           onClick={(e) => { e.stopPropagation(); onRemove(); }}
+          aria-label={`删除 ${providerLabel} 配置`}
           style={{
             width: 24,
             height: 24,
@@ -282,6 +301,18 @@ export function SettingsPanel() {
     init();
   }, [init]);
 
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        setEditingModule(null);
+      }
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [open]);
+
   const handleToggle = () => {
     setOpen(!open);
   };
@@ -312,6 +343,8 @@ export function SettingsPanel() {
       <button
         onClick={handleToggle}
         title="设置"
+        aria-label="打开设置"
+        aria-expanded={open}
         style={{
           position: 'fixed',
           bottom: 16,
@@ -350,12 +383,15 @@ export function SettingsPanel() {
             onClick={() => { setOpen(false); setEditingModule(null); }}
           />
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="设置"
             style={{
               position: 'fixed',
               bottom: 70,
-              right: 16,
+              right: 12,
               zIndex: 1300,
-              width: 480,
+              width: 'min(480px, calc(100vw - 24px))',
               height: 'calc(100vh - 100px)',
               maxHeight: 'calc(100vh - 100px)',
               display: 'flex',

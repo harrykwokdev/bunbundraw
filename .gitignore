@@ -12,7 +12,6 @@ coverage/
 
 # Database & runtime data (local-first; never commit)
 /data/
-/drizzle/
 *.db
 *.db-journal
 *.db-wal

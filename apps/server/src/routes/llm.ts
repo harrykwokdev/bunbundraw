@@ -9,19 +9,15 @@ import {
   testConnectionSchema,
 } from "@researchflow/shared";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
+import { parseJsonBody } from "../http/json";
 
 export const llmRouter = new Hono();
 
+llmRouter.use("/test", rateLimitMiddleware(10, 60_000));
 llmRouter.post("/test", async (c) => {
   try {
-    const body = await c.req.json();
-    const parsed = testConnectionSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        { ok: false, error: "Invalid input", details: parsed.error.issues },
-        400,
-      );
-    }
+    const parsed = await parseJsonBody(c, testConnectionSchema);
+    if (!parsed.ok) return parsed.response;
     const { provider, baseUrl, apiKey, model } = parsed.data;
 
     let aiModel;
@@ -36,19 +32,22 @@ llmRouter.post("/test", async (c) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
 
-    const result = streamText({
-      model: aiModel,
-      messages: [{ role: "user", content: 'Hi, reply with just "ok".' }],
-      maxOutputTokens: 10,
-      abortSignal: controller.signal,
-    });
+    try {
+      const result = streamText({
+        model: aiModel,
+        messages: [{ role: "user", content: 'Hi, reply with just "ok".' }],
+        maxOutputTokens: 10,
+        abortSignal: controller.signal,
+      });
 
-    let text = "";
-    for await (const chunk of result.textStream) {
-      text += chunk;
-      if (text.length > 20) break;
+      let text = "";
+      for await (const chunk of result.textStream) {
+        text += chunk;
+        if (text.length > 20) break;
+      }
+    } finally {
+      clearTimeout(timeout);
     }
-    clearTimeout(timeout);
 
     return c.json({ ok: true });
   } catch (err: unknown) {
@@ -76,20 +75,8 @@ llmRouter.post("/test", async (c) => {
 
 llmRouter.use("/stream", rateLimitMiddleware(10, 60_000));
 llmRouter.post("/stream", async (c) => {
-  const body = await c.req.json().catch(() => null);
-  if (!body) {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = streamRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: "Invalid input",
-        details: parsed.error.issues.map((i) => i.message).join(", "),
-      },
-      400,
-    );
-  }
+  const parsed = await parseJsonBody(c, streamRequestSchema);
+  if (!parsed.ok) return parsed.response;
   const { messages, provider } = parsed.data;
 
   return streamSSE(c, async (stream) => {

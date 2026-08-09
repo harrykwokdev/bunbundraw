@@ -1,216 +1,206 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from "react";
 import {
   DefaultMainMenu,
   EditMenuSubmenu,
   TldrawUiMenuGroup,
   TldrawUiMenuItem,
   TldrawUiMenuSubmenu,
-} from 'tldraw';
-import { useWorkflowStore } from '@/store/workflow-store';
-
-interface WorkflowInfo {
-  id: string;
-  name: string;
-  updatedAt: number;
-}
+} from "tldraw";
+import {
+  createWorkflow,
+  flushActiveWorkflow,
+  listWorkflows,
+  loadWorkflow,
+  type WorkflowBundle,
+  type WorkflowSummary,
+} from "@/lib/workflows";
+import { useWorkflowStore } from "@/store/workflow-store";
 
 export function CustomMainMenu() {
-  const workflowId = useWorkflowStore((s) => s.workflowId);
-  const setWorkflowId = useWorkflowStore((s) => s.setWorkflowId);
-  const setConnections = useWorkflowStore((s) => s.setConnections);
-  const setPendingSnapshot = useWorkflowStore((s) => s.setPendingSnapshot);
+  const workflowId = useWorkflowStore((state) => state.workflowId);
+  const activateWorkflow = useWorkflowStore((state) => state.activateWorkflow);
+  const clearWorkflow = useWorkflowStore((state) => state.clearWorkflow);
 
-  const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
+  const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
+
+  const refreshWorkflows = useCallback(async () => {
+    const next = await listWorkflows();
+    setWorkflows(next);
+    return next;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/workflows')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled) setWorkflows(data);
+    listWorkflows()
+      .then((items) => {
+        if (!cancelled) setWorkflows(items);
       })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [workflowId]);
-
-  const refreshWorkflows = useCallback(async () => {
-    try {
-      const res = await fetch('/api/workflows');
-      if (res.ok) setWorkflows(await res.json());
-    } catch { /* ignore */ }
-  }, []);
-
-  const handleSelect = useCallback(async (id: string) => {
-    setWorkflowId(id);
-    setConnections([]);
-    setPendingSnapshot(null);
-
-    try {
-      const [wfRes, connsRes] = await Promise.all([
-        fetch(`/api/workflows/${id}`),
-        fetch(`/api/connections?workflowId=${id}`),
-      ]);
-
-      if (wfRes.ok) {
-        const wf = await wfRes.json();
-        if (wf.canvasState) {
-          let snapshot: unknown;
-          try {
-            snapshot = typeof wf.canvasState === 'string'
-              ? JSON.parse(wf.canvasState)
-              : wf.canvasState;
-          } catch { /* invalid snapshot */ }
-
-          if (snapshot) {
-            setPendingSnapshot(snapshot);
-            if (connsRes.ok) {
-              const dbConns = await connsRes.json();
-              setConnections(
-                dbConns.map((c: Record<string, unknown>) => ({
-                  id: c.id as string,
-                  sourceNodeId: c.sourceNodeId as string,
-                  sourcePort: c.sourcePort as string,
-                  targetNodeId: c.targetNodeId as string,
-                  targetPort: c.targetPort as string,
-                }))
-              );
-            }
-            return;
-          }
+      .catch((error) => {
+        if (!cancelled) {
+          setOperationError(error instanceof Error ? error.message : "加载工作流列表失败");
         }
-      }
-
-      if (connsRes.ok) {
-        const dbConns = await connsRes.json();
-        setConnections(
-          dbConns.map((c: Record<string, unknown>) => ({
-            id: c.id as string,
-            sourceNodeId: c.sourceNodeId as string,
-            sourcePort: c.sourcePort as string,
-            targetNodeId: c.targetNodeId as string,
-            targetPort: c.targetPort as string,
-          }))
-        );
-      }
-    } catch { /* ignore */ }
-  }, [setWorkflowId, setConnections, setPendingSnapshot]);
-
-  const handleNew = useCallback(async () => {
-    try {
-      const res = await fetch('/api/workflows', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'New Workflow' }),
       });
-      if (res.ok) {
-        const created = await res.json();
-        await refreshWorkflows();
-        handleSelect(created.id);
-      }
-    } catch { /* ignore */ }
-  }, [refreshWorkflows, handleSelect]);
-
-  const handleDelete = useCallback(async () => {
-    if (!workflowId) return;
-    try {
-      const res = await fetch(`/api/workflows/${workflowId}`, { method: 'DELETE' });
-      if (res.ok) {
-        setWorkflowId('');
-        setConnections([]);
-        setPendingSnapshot(null);
-        await refreshWorkflows();
-      }
-    } catch { /* ignore */ }
-  }, [workflowId, setWorkflowId, setConnections, setPendingSnapshot, refreshWorkflows]);
-
-  const handleExport = useCallback(async () => {
-    if (!workflowId) return;
-    try {
-      const res = await fetch(`/api/export?workflowId=${workflowId}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${data.workflow?.name ?? 'workflow'}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch { /* ignore */ }
+    return () => {
+      cancelled = true;
+    };
   }, [workflowId]);
 
-  const handleImport = useCallback(async () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.onchange = async () => {
+  const runOperation = useCallback(async (operation: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setOperationError(null);
+    try {
+      await operation();
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
+  const activate = useCallback((bundle: WorkflowBundle) => {
+    activateWorkflow(bundle);
+  }, [activateWorkflow]);
+
+  const handleSelect = useCallback((id: string) => {
+    void runOperation(async () => {
+      if (id === workflowId) return;
+      await flushActiveWorkflow();
+      const bundle = await loadWorkflow(id);
+      activate(bundle);
+    });
+  }, [activate, runOperation, workflowId]);
+
+  const handleNew = useCallback(() => {
+    void runOperation(async () => {
+      await flushActiveWorkflow();
+      const bundle = await createWorkflow();
+      activate(bundle);
+      await refreshWorkflows();
+    });
+  }, [activate, refreshWorkflows, runOperation]);
+
+  const handleDelete = useCallback(() => {
+    if (!workflowId || !window.confirm("确定删除当前工作流吗？此操作无法撤销。")) return;
+    void runOperation(async () => {
+      const response = await fetch(`/api/workflows/${workflowId}`, { method: "DELETE" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || "删除工作流失败");
+      }
+
+      clearWorkflow();
+      const remaining = await refreshWorkflows();
+      const bundle = remaining.length > 0
+        ? await loadWorkflow(remaining[0].id)
+        : await createWorkflow("我的工作流");
+      activate(bundle);
+      await refreshWorkflows();
+    });
+  }, [activate, clearWorkflow, refreshWorkflows, runOperation, workflowId]);
+
+  const handleExport = useCallback(() => {
+    if (!workflowId) return;
+    void runOperation(async () => {
+      await flushActiveWorkflow();
+      const response = await fetch(`/api/export?workflowId=${encodeURIComponent(workflowId)}`);
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "导出工作流失败");
+
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${data.workflow?.name ?? "workflow"}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    });
+  }, [runOperation, workflowId]);
+
+  const handleImport = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.onchange = () => {
       const file = input.files?.[0];
       if (!file) return;
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        const res = await fetch('/api/import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+      void runOperation(async () => {
+        await flushActiveWorkflow();
+        const data = JSON.parse(await file.text());
+        const response = await fetch("/api/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(data),
         });
-        if (res.ok) {
-          const { id } = await res.json();
-          await refreshWorkflows();
-          handleSelect(id);
-        }
-      } catch { /* ignore */ }
+        const result = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(result?.error || "导入工作流失败");
+        activate(await loadWorkflow(result.id));
+        await refreshWorkflows();
+      });
     };
     input.click();
-  }, [refreshWorkflows, handleSelect]);
+  }, [activate, refreshWorkflows, runOperation]);
 
   return (
     <DefaultMainMenu>
       <TldrawUiMenuGroup id="workflow">
         <TldrawUiMenuItem
           id="new-workflow"
-          label="New Workflow"
+          label={busy ? "正在处理…" : "新建工作流"}
           icon="file"
+          disabled={busy}
           onSelect={handleNew}
         />
-        <TldrawUiMenuSubmenu id="open-workflow" label="Open Workflow" size="small">
-          {workflows.map((w) => (
+        <TldrawUiMenuSubmenu id="open-workflow" label="打开工作流" size="small">
+          {workflows.map((workflow) => (
             <TldrawUiMenuItem
-              key={w.id}
-              id={`wf-${w.id}`}
-              label={w.name}
-              icon={w.id === workflowId ? 'check' : undefined}
-              onSelect={() => handleSelect(w.id)}
+              key={workflow.id}
+              id={`wf-${workflow.id}`}
+              label={workflow.name}
+              icon={workflow.id === workflowId ? "check" : undefined}
+              disabled={busy}
+              onSelect={() => handleSelect(workflow.id)}
             />
           ))}
           {workflows.length === 0 && (
             <TldrawUiMenuItem
               id="no-workflows"
-              label="No workflows yet"
+              label="暂无工作流"
               disabled
-              onSelect={() => {}}
+              onSelect={() => undefined}
             />
           )}
         </TldrawUiMenuSubmenu>
         <TldrawUiMenuItem
           id="export-workflow"
-          label="Export"
+          label="导出工作流"
           icon="export"
           onSelect={handleExport}
-          disabled={!workflowId}
+          disabled={!workflowId || busy}
         />
         <TldrawUiMenuItem
           id="import-workflow"
-          label="Import"
+          label="导入工作流"
           icon="import"
           onSelect={handleImport}
+          disabled={busy}
         />
         <TldrawUiMenuItem
           id="delete-workflow"
-          label="Delete Workflow"
+          label="删除当前工作流"
           onSelect={handleDelete}
-          disabled={!workflowId}
+          disabled={!workflowId || busy}
         />
+        {operationError && (
+          <TldrawUiMenuItem
+            id="workflow-error"
+            label={`操作失败：${operationError}`}
+            disabled
+            onSelect={() => undefined}
+          />
+        )}
       </TldrawUiMenuGroup>
       <EditMenuSubmenu />
     </DefaultMainMenu>

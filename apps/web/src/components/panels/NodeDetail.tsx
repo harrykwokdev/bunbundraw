@@ -1,23 +1,15 @@
-import { useRef, useEffect } from 'react';
+import { lazy, Suspense, useRef, useEffect } from 'react';
 import { getModule } from '@researchflow/shared';
 import { panelContentStyle } from '@/components/canvas/shapes/shared';
 import { ScrollableContainer } from '@/components/canvas/shapes/ScrollableContainer';
 import { useWorkflowStore, type WorkflowNode } from '@/store/workflow-store';
 import { STATUS_CONFIG } from '@/components/canvas/shapes/shared';
-import { parseLLMOutput, type AnalyzeOutput, type SummarizeOutput, type IdeaItem, type EvaluateItem, type DecideOutput, type CriticOutput } from '@researchflow/agent-runtime/output-parser';
-import { AnalyzeResult, SummarizeResult, IdeaGenResult, EvaluateResult, DecideResult, CriticResult } from './ResultRenderers';
 import { useSettingsStore } from '@/store/settings-store';
 import { useShallow } from 'zustand/react/shallow';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 
-function MarkdownContent({ content }: { content: string }) {
-  return (
-    <div className="rf-md">
-      <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
-    </div>
-  );
-}
+const NodeOutput = lazy(() =>
+  import('./NodeOutput').then((module) => ({ default: module.NodeOutput })),
+);
 
 /** Small caps section heading — used to group config / output / errors */
 function SectionHeading({ children }: { children: React.ReactNode }) {
@@ -460,77 +452,6 @@ function DataPreview({ label, data, color }: { label: string; data: unknown; col
   );
 }
 
-function StructuredOutput({ moduleType, outputData }: { moduleType: string; outputData: unknown }) {
-  // Ask is a free-form text answer (not JSON), so render the raw output as
-  // markdown directly. Running it through parseLLMOutput is harmful — any
-  // stray `{` or `[` in the markdown (e.g. `[1]` citation, `{x}` placeholder,
-  // code blocks) makes it greedily JSON.parse into a non-string object,
-  // which then gets JSON.stringify'd back into a code-looking string.
-  if (moduleType === 'ask') {
-    let answerText: string;
-    if (typeof outputData === 'string') {
-      // Some LLMs (or earlier persistence layers) may have wrapped the answer
-      // as a JSON string: `"...markdown..."`. Unwrap exactly one level if so.
-      const trimmed = outputData.trim();
-      if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-        try {
-          const unwrapped = JSON.parse(trimmed);
-          answerText = typeof unwrapped === 'string' ? unwrapped : outputData;
-        } catch {
-          answerText = outputData;
-        }
-      } else {
-        answerText = outputData;
-      }
-    } else if (outputData && typeof outputData === 'object') {
-      // Defensive: if server returned `{answer: "..."}` style wrapper, lift it.
-      const obj = outputData as Record<string, unknown>;
-      const candidate = obj.answer ?? obj.content ?? obj.text ?? obj.result;
-      answerText = typeof candidate === 'string' ? candidate : JSON.stringify(outputData, null, 2);
-    } else {
-      answerText = String(outputData ?? '');
-    }
-    return (
-      <div>
-        <SectionHeading>回答结果</SectionHeading>
-        <div
-          style={{
-            padding: '12px 14px',
-            backgroundColor: 'var(--rf-surface)',
-            border: '1px solid var(--rf-border)',
-            borderRadius: 8,
-          }}
-        >
-          <MarkdownContent content={answerText} />
-        </div>
-      </div>
-    );
-  }
-
-  const raw = typeof outputData === 'string' ? outputData : JSON.stringify(outputData);
-  const parsed = parseLLMOutput(raw);
-
-  if (!parsed) {
-    return <DataPreview label="输出数据" data={outputData} color="#16a34a" />;
-  }
-
-  const renderMap: Record<string, React.ReactNode> = {
-    analyze: <AnalyzeResult data={parsed as AnalyzeOutput} />,
-    summarize: <SummarizeResult data={parsed as SummarizeOutput} />,
-    'idea-gen': <IdeaGenResult data={parsed as IdeaItem[]} />,
-    evaluate: <EvaluateResult data={parsed as EvaluateItem[]} />,
-    decide: <DecideResult data={parsed as DecideOutput} />,
-    critic: <CriticResult data={parsed as CriticOutput} />,
-  };
-
-  return (
-    <div>
-      <SectionHeading>分析结果</SectionHeading>
-      {renderMap[moduleType] || <DataPreview label="输出数据" data={outputData} color="#16a34a" />}
-    </div>
-  );
-}
-
 export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig, updateNodeProps }: NodeDetailProps) {
   let mod;
   try {
@@ -543,7 +464,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
 
   const isDataModule = mod?.category === 'data';
   const isFunctionModule = mod?.category === 'function';
-  const isBusy = node.status === 'running' || node.status === 'uploading';
+  const isBusy = node.status === 'running' || node.status === 'uploading' || node.status === 'queued';
   // Tool-style data nodes (arxiv-search, web-fetch) are produced from config,
   // not from file uploads — they share the "run" affordance of function nodes.
   const isToolDataNode =
@@ -555,14 +476,25 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
     onUpdateConfig(node.id, { ...node.config, [field]: value });
   };
 
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
+
   return (
     <>
       <div
+        role="dialog"
+        aria-modal="false"
+        aria-label={`${mod?.label ?? node.type}节点详情`}
         style={{
           position: 'fixed',
           top: 0,
           right: 0,
-          width: isFunctionModule ? 'var(--rf-panel-w-func)' : 'var(--rf-panel-w-data)',
+          width: `min(${isFunctionModule ? 'var(--rf-panel-w-func)' : 'var(--rf-panel-w-data)'}, 100vw)`,
           height: '100vh',
           boxSizing: 'border-box',
           backgroundColor: 'var(--rf-bg)',
@@ -818,40 +750,17 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
 
         {!isFunctionModule && node.type !== 'pdf-input' && <DataPreview label="输入数据" data={node.inputData} />}
 
-        {isFunctionModule && node.status === 'done' && node.outputData != null && (
-          <StructuredOutput moduleType={node.type} outputData={node.outputData} />
-        )}
-
-        {isFunctionModule && (node.status === 'running' || node.status === 'queued') && (
-          <Section>
-            <SectionHeading>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span className="rf-dot rf-dot--running" />
-                {node.status === 'queued' ? '排队中' : '实时输出'}
-              </span>
-            </SectionHeading>
-            {node.outputData != null ? (
-              <div
-                style={{
-                  maxHeight: 320,
-                  overflow: 'auto',
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  backgroundColor: 'var(--rf-surface)',
-                  border: '1px solid var(--rf-border)',
-                }}
-              >
-                {typeof node.outputData === 'string'
-                  ? <MarkdownContent content={node.outputData} />
-                  : <pre style={{ margin: 0, fontFamily: 'var(--rf-font-mono)', fontSize: 11 }}>{JSON.stringify(node.outputData, null, 2)}</pre>}
-              </div>
-            ) : (
-              <div style={{ fontSize: 12, color: 'var(--rf-text-muted)' }}>
-                等待模型响应…
-              </div>
-            )}
-          </Section>
-        )}
+        {isFunctionModule &&
+          (node.status === 'done' || node.status === 'running' || node.status === 'queued') &&
+          (node.outputData != null || node.status !== 'done') && (
+            <Suspense fallback={<div style={{ fontSize: 12, color: 'var(--rf-text-muted)' }}>加载输出…</div>}>
+              <NodeOutput
+                moduleType={node.type}
+                outputData={node.outputData}
+                status={node.status}
+              />
+            </Suspense>
+          )}
 
         {isFunctionModule && (!node.outputData || (node.status !== 'done' && node.status !== 'running' && node.status !== 'queued')) && !node.errorMessage && (
           <div
@@ -902,7 +811,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
             {node.status === 'uploading' ? '上传中…' : '选择文件上传'}
             <input
               type="file"
-              accept=".pdf,.txt,.md,.csv"
+              accept=".pdf,application/pdf"
               style={{ display: 'none' }}
               disabled={isBusy}
               onChange={async (e) => {
@@ -923,7 +832,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
                   }
                   const data = await res.json();
                   updateNodeProps(node.id, {
-                    inputData: { fileName: file.name, fileId: data.id, textPreview: data.textPreview, content: data.extractedText || data.textPreview || '' },
+                    inputData: { fileName: file.name, fileId: data.id, filePath: data.filePath, textPreview: data.textPreview },
                     status: 'done',
                   });
                 } catch (err) {

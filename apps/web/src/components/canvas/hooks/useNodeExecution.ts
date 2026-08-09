@@ -93,17 +93,19 @@ function planRun(
 /**
  * Push the current canvas graph to the server before a run.
  *
- * Nodes are upserted via /api/nodes/batch. Connections are reconciled with a
- * diff against what the DB already has (add missing, delete stale) instead of
- * the old "delete every connection then re-POST" which was both wasteful and
- * racy with the engine reading mid-rewrite.
+ * The complete graph is replaced atomically in one server-side transaction,
+ * avoiding per-node queries and per-connection HTTP requests.
  */
-async function syncGraph(wid: string, nodes: WorkflowNode[]): Promise<void> {
-  const batchPayload = {
+export async function syncGraph(
+  wid: string,
+  nodes: WorkflowNode[],
+  canvasState: unknown,
+): Promise<void> {
+  const payload = {
     workflowId: wid,
+    canvasState,
     nodes: nodes.map((n) => ({
       id: n.id,
-      workflowId: wid,
       type: n.type,
       positionX: n.x,
       positionY: n.y,
@@ -111,46 +113,19 @@ async function syncGraph(wid: string, nodes: WorkflowNode[]): Promise<void> {
       outputData: n.outputData,
       config: n.config,
       status: n.status,
+      errorMessage: n.errorMessage ?? null,
     })),
+    connections: useWorkflowStore.getState().connections,
   };
-  await fetch('/api/nodes/batch', {
+  const response = await fetch('/api/nodes/sync', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(batchPayload),
-  }).catch((err) => { console.error('[API] Failed to batch sync nodes:', err); });
-
-  const storeConns = useWorkflowStore.getState().connections;
-  const storeIds = new Set(storeConns.map((c) => c.id));
-
-  let dbConns: Array<{ id: string }> = [];
-  try {
-    const res = await fetch(`/api/connections?workflowId=${wid}`);
-    if (res.ok) dbConns = await res.json();
-  } catch (err) {
-    console.error('[API] Failed to read connections for sync:', err);
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || '同步工作流失败');
   }
-  const dbIds = new Set(dbConns.map((c) => c.id));
-
-  await Promise.all([
-    ...storeConns
-      .filter((c) => !dbIds.has(c.id))
-      .map((conn) =>
-        fetch('/api/connections', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...conn, workflowId: wid }),
-        }).catch((err) => { console.error('[API] Failed to create connection:', err); }),
-      ),
-    ...dbConns
-      .filter((c) => !storeIds.has(c.id))
-      .map((conn) =>
-        fetch('/api/connections', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: conn.id }),
-        }).catch((err) => { console.error('[API] Failed to delete connection:', err); }),
-      ),
-  ]);
 }
 
 /** Materialise planner/idea-gen child nodes streamed back in the done event. */
@@ -230,18 +205,15 @@ async function reconcileFromDb(
     const dbConnsRes = await fetch(`/api/connections?workflowId=${wid}`);
     if (dbConnsRes.ok) {
       const dbConns = await dbConnsRes.json();
-      const storeConnIds = new Set(useWorkflowStore.getState().connections.map((c) => c.id));
-      for (const conn of dbConns) {
-        if (!storeConnIds.has(conn.id as string)) {
-          useWorkflowStore.getState().addConnection({
-            id: conn.id as string,
-            sourceNodeId: conn.sourceNodeId as string,
-            sourcePort: conn.sourcePort as string,
-            targetNodeId: conn.targetNodeId as string,
-            targetPort: conn.targetPort as string,
-          });
-        }
-      }
+      useWorkflowStore.getState().setConnections(
+        dbConns.map((conn: Record<string, unknown>) => ({
+          id: conn.id as string,
+          sourceNodeId: conn.sourceNodeId as string,
+          sourcePort: conn.sourcePort as string,
+          targetNodeId: conn.targetNodeId as string,
+          targetPort: conn.targetPort as string,
+        })),
+      );
     }
   } catch { /* best-effort sync after execute */ }
 }
@@ -271,7 +243,7 @@ export function useNodeExecution({ editor, getNodes, getNode, updateNodeProps }:
         return;
       }
 
-      await syncGraph(wid, getNodes());
+      await syncGraph(wid, getNodes(), editor.store.getStoreSnapshot());
 
       updateNodeProps(nodeId, { status: 'running', errorMessage: '' });
 

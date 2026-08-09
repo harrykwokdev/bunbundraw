@@ -81,9 +81,8 @@ export const deleteNodeSchema = z.object({
   id: z.string(),
 });
 
-export const batchSyncNodeSchema = z.object({
+export const syncNodeSchema = z.object({
   id: z.string(),
-  workflowId: z.string(),
   type: z.string(),
   positionX: z.number(),
   positionY: z.number(),
@@ -91,9 +90,65 @@ export const batchSyncNodeSchema = z.object({
   config: z.record(z.string(), z.unknown()),
   outputData: z.unknown().optional(),
   status: z.string().optional(),
+  errorMessage: z.string().nullable().optional(),
 });
 
-export const batchSyncNodesSchema = z.object({
-  workflowId: z.string(),
-  nodes: z.array(batchSyncNodeSchema),
+export const syncConnectionSchema = z.object({
+  id: z.string(),
+  sourceNodeId: z.string(),
+  sourcePort: z.string(),
+  targetNodeId: z.string(),
+  targetPort: z.string(),
 });
+
+export const syncGraphSchema = z.object({
+  workflowId: z.string(),
+  canvasState: z.unknown(),
+  nodes: z.array(syncNodeSchema),
+  connections: z.array(syncConnectionSchema),
+});
+
+export type SyncGraphInput = z.infer<typeof syncGraphSchema>;
+
+export const createLibraryItemSchema = z.object({
+  id: z.string().optional(),
+  workflowId: z.string().optional(),
+  source: z.string().min(1),
+  title: z.string().min(1),
+  content: z.string().min(1),
+  tags: z.array(z.string()).optional(),
+  metadata: z.unknown().optional(),
+});
+
+export const importWorkflowSchema = z.object({
+  workflow: z.object({
+    name: z.string(),
+    canvasState: z.unknown().optional(),
+  }),
+  nodes: z
+    .array(
+      z.object({
+        id: z.string(),
+        type: z.string(),
+        positionX: z.number(),
+        positionY: z.number(),
+        config: z.unknown().optional(),
+        inputData: z.unknown().optional(),
+        outputData: z.unknown().optional(),
+        status: z.string().optional(),
+        errorMessage: z.string().nullable().optional(),
+      }),
+    ),
+  connections: z
+    .array(
+      z.object({
+        sourceNodeId: z.string(),
+        sourcePort: z.string(),
+        targetNodeId: z.string(),
+        targetPort: z.string(),
+      }),
+    ),
+});
+
+export type CreateLibraryItemInput = z.infer<typeof createLibraryItemSchema>;
+export type ImportWorkflowInput = z.infer<typeof importWorkflowSchema>;

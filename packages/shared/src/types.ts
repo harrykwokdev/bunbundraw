@@ -1,4 +1,4 @@
-export type PortDataType = 'file' | 'text' | 'image' | 'ideas' | 'eval';
+export type PortDataType = 'file' | 'text' | 'ideas' | 'eval';
 
 export interface PortDefinition {
   name: string;
@@ -27,15 +27,15 @@ export interface ModuleDefinition {
 }
 
 export const COMPATIBILITY_MATRIX: Record<string, PortDataType[]> = {
-  analyze: ['file', 'text', 'image'],
-  summarize: ['file', 'text', 'image'],
-  'idea-gen': ['file', 'text', 'image', 'ideas'],
+  analyze: ['file', 'text'],
+  summarize: ['file', 'text'],
+  'idea-gen': ['file', 'text', 'ideas'],
   evaluate: ['text', 'ideas', 'eval'],
   decide: ['text', 'ideas', 'eval'],
-  ask: ['file', 'text', 'image', 'ideas', 'eval'],
-  'library-save': ['file', 'text', 'image', 'ideas', 'eval'],
-  critic: ['file', 'text', 'image', 'ideas', 'eval'],
-  refine: ['file', 'text', 'image', 'ideas', 'eval'],
+  ask: ['file', 'text', 'ideas', 'eval'],
+  'library-save': ['file', 'text', 'ideas', 'eval'],
+  critic: ['file', 'text', 'ideas', 'eval'],
+  refine: ['file', 'text', 'ideas', 'eval'],
 };
 
 export function canConnect(

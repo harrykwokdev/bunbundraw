@@ -35,3 +35,28 @@ export {
 } from "./output-parser";
 
 export { parsePDF, type ParsedPDF } from "./pdf/parser";
+
+export {
+  createLibraryItem,
+  deleteLibraryItem,
+  listLibraryItems,
+  searchLibraryItems,
+  type LibraryListOptions,
+} from "./services/library";
+
+export {
+  exportWorkflow,
+  importWorkflow,
+} from "./services/workflow-transfer";
+
+export {
+  FileUploadError,
+  getStoredFilePath,
+  getUploadsDirectory,
+  resolveFileType,
+  storeUploadedFile,
+} from "./services/files";
+
+export { GraphSyncError, syncWorkflowGraph } from "./services/graph-sync";
+
+export { deleteWorkflow } from "./services/workflows";

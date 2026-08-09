@@ -5,12 +5,23 @@ interface ToolbarProps {
   onAddNode: (moduleType: string, shapeType: string) => void;
 }
 
-function ModuleButton({ mod, shapeType }: { mod: ModuleDefinition; shapeType: string }) {
+function ModuleButton({
+  mod,
+  shapeType,
+  onAdd,
+}: {
+  mod: ModuleDefinition;
+  shapeType: string;
+  onAdd: () => void;
+}) {
   const tooltip = `${mod.label} — ${mod.description}`;
 
   return (
-    <div
+    <button
+      type="button"
       draggable
+      onClick={onAdd}
+      aria-label={`添加${mod.label}节点`}
       onDragStart={(e) => {
         e.dataTransfer.setData(
           'application/researchflow-module',
@@ -36,13 +47,16 @@ function ModuleButton({ mod, shapeType }: { mod: ModuleDefinition; shapeType: st
         color: 'var(--rf-text)',
         userSelect: 'none',
         backgroundColor: 'transparent',
+        border: 'none',
+        width: '100%',
+        textAlign: 'left',
         transition: 'background-color var(--rf-duration) var(--rf-ease)',
       }}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLDivElement).style.backgroundColor = 'var(--rf-surface)';
+        e.currentTarget.style.backgroundColor = 'var(--rf-surface)';
       }}
       onMouseLeave={(e) => {
-        (e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent';
+        e.currentTarget.style.backgroundColor = 'transparent';
       }}
     >
       {/* Accent dot — communicates module identity without tinting the row */}
@@ -57,7 +71,7 @@ function ModuleButton({ mod, shapeType }: { mod: ModuleDefinition; shapeType: st
       />
       <span style={{ fontSize: 13, lineHeight: 1, flexShrink: 0 }}>{mod.icon}</span>
       <span style={{ flex: 1 }}>{mod.label}</span>
-    </div>
+    </button>
   );
 }
 
@@ -78,7 +92,7 @@ function CategoryLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function Toolbar({ onAddNode }: ToolbarProps) { // eslint-disable-line @typescript-eslint/no-unused-vars
+export function Toolbar({ onAddNode }: ToolbarProps) {
   const dataModules = getModulesByCategory('data');
   const functionModules = getModulesByCategory('function');
 
@@ -100,18 +114,30 @@ export function Toolbar({ onAddNode }: ToolbarProps) { // eslint-disable-line @t
         gap: 1,
         fontFamily: 'var(--rf-font-sans)',
         minWidth: 156,
+        maxHeight: 'calc(100vh - 92px)',
+        overflowY: 'auto',
       }}
     >
       <CategoryLabel>数据 · Data</CategoryLabel>
       {dataModules.map((mod) => (
-        <ModuleButton key={mod.type} mod={mod} shapeType="data-node" />
+        <ModuleButton
+          key={mod.type}
+          mod={mod}
+          shapeType="data-node"
+          onAdd={() => onAddNode(mod.type, 'data-node')}
+        />
       ))}
 
       <div style={{ height: 1, backgroundColor: 'var(--rf-border)', margin: '6px 8px' }} />
 
       <CategoryLabel>功能 · Function</CategoryLabel>
       {functionModules.map((mod) => (
-        <ModuleButton key={mod.type} mod={mod} shapeType="function-node" />
+        <ModuleButton
+          key={mod.type}
+          mod={mod}
+          shapeType="function-node"
+          onAdd={() => onAddNode(mod.type, 'function-node')}
+        />
       ))}
     </div>
   );

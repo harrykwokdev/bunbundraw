@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useEditor, type TLShapeId } from 'tldraw';
 import { useWorkflowStore, type WorkflowConnection } from '@/store/workflow-store';
 import { getModule } from '@researchflow/shared';
+import { invalidateNodeAndDownstream } from './graph-state';
 
 function getPortScreenPos(
   nodeId: string,
@@ -60,11 +61,20 @@ export function ConnectionOverlay() {
 
   useEffect(() => {
     let raf = 0;
+    let pendingPoint: { x: number; y: number } | null = null;
     const handler = (e: PointerEvent) => {
       if (useWorkflowStore.getState().connecting.active) {
-        useWorkflowStore.getState().updateConnectingMouse(e.clientX, e.clientY);
-        cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => setRevision((r) => r + 1));
+        pendingPoint = { x: e.clientX, y: e.clientY };
+        if (raf !== 0) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          if (pendingPoint) {
+            useWorkflowStore
+              .getState()
+              .updateConnectingMouse(pendingPoint.x, pendingPoint.y);
+            pendingPoint = null;
+          }
+        });
       }
     };
     window.addEventListener('pointermove', handler);
@@ -121,6 +131,7 @@ export function ConnectionOverlay() {
               strokeWidth={12}
               style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
               onClick={() => {
+                invalidateNodeAndDownstream(editor, conn.targetNodeId);
                 useWorkflowStore.getState().removeConnection(conn.id);
               }}
             />
