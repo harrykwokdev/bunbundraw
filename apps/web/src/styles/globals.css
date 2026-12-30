@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./markdown.css";
+@import "./agent.css";
+@import "./diagnosis.css";
 
 :root {
   --background: var(--rf-bg);
@@ -19,3 +21,54 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+.rf-run {
+  --accent: #2563eb;
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1001;
+  max-width: min(520px, 94%);
+  padding: 7px 10px;
+  border: 1px solid var(--rf-border);
+  border-radius: 10px;
+  background: var(--rf-bg);
+  box-shadow: var(--rf-shadow-md);
+  font: 12px/1.4 var(--rf-font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-text-muted);
+  pointer-events: auto;
+}
+.rf-run[data-status="failed"] { --accent: #be123c; }
+.rf-run[data-status="partial"] { --accent: #b45309; }
+.rf-run[data-status="success"] { --accent: #047857; }
+.rf-run[data-status="cancelled"] { --accent: #64748b; }
+.rf-run-row, .rf-run strong { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.rf-run strong { gap: 6px; color: var(--accent); }
+.rf-run .rf-dot { background: currentColor; }
+.rf-run[data-status="running"] .rf-dot { animation: rf-pulse 1.5s infinite; }
+.rf-run button {
+  color: var(--rf-text);
+  background: var(--rf-surface-2);
+  border-radius: 5px;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+.rf-run button:hover, .rf-source:hover { background: #e2e8f0; }
+.rf-run-message { margin-top: 5px; overflow-wrap: anywhere; max-height: 60px; overflow: auto; }
+.rf-run-progress { margin-top: 6px; height: 3px; background: var(--rf-surface-2); }
+.rf-run-progress div { height: 100%; background: var(--accent); transition: width 180ms; }
+.rf-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  background: var(--rf-surface);
+  border-radius: 6px;
+  font: 12px/1.5 var(--rf-font-sans);
+  color: var(--rf-text-muted);
+  cursor: pointer;
+}
+.rf-source .rf-source-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }

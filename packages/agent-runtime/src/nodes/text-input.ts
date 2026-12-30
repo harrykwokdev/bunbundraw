@@ -8,7 +8,7 @@ export const textInputNode = defineNode({
     let text = "";
     try {
       const parsed = JSON.parse(node.inputData ?? "");
-      text = typeof parsed === "string" ? parsed : (parsed.text ?? "");
+      text = typeof parsed === "string" ? parsed : typeof parsed?.text === "string" ? parsed.text : "";
     } catch {
       text = node.inputData ?? "";
     }

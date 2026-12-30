@@ -23,8 +23,8 @@ export async function collectStream(
     apiKey: llm?.apiKey,
     baseUrl: llm?.baseUrl,
     messages,
-    maxTokens: llm?.maxTokens ?? 4096,
-    temperature: llm?.temperature ?? ctx.config.temperature ?? 0.7,
+    maxTokens: llm?.maxTokens ?? 8192,
+    temperature: llm?.temperature ?? ctx.config.temperature,
     timeoutMs: LLM_TIMEOUT_MS,
     abortSignal: ctx.signal,
   })) {

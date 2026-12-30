@@ -1,5 +1,6 @@
 export {
   executeFromNode,
+  RunCancelledError,
   type CreatedChildNode,
   type CreatedChildConnection,
   type ExecutionResult,
@@ -59,4 +60,10 @@ export {
 
 export { GraphSyncError, syncWorkflowGraph } from "./services/graph-sync";
 
-export { deleteWorkflow } from "./services/workflows";
+export { deleteWorkflow, readWorkflowGraph, updateWorkflow } from "./services/workflows";
+
+export { cancelRun, workflowIsRunning } from "./services/run-state";
+export { diagnoseAnswer } from "./continuation";
+export { DiagnosisError, declineProposal } from "./services/proposals";
+export { executeProposal } from "./services/execute-proposal";
+export { listRounds, recoverInterruptedRuns } from "./services/rounds";

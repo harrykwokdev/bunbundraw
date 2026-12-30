@@ -1,16 +1,19 @@
 import { join } from "path";
 import { Hono } from "hono";
+import { recoverInterruptedRuns } from "@researchflow/agent-runtime";
 import { logger } from "hono/logger";
 import { workflowsRouter } from "./routes/workflows";
 import { nodesRouter } from "./routes/nodes";
 import { connectionsRouter } from "./routes/connections";
 import { executeRouter } from "./routes/execute";
+import { diagnosisRouter } from "./routes/diagnosis";
 import { uploadRouter } from "./routes/upload";
 import { filesRouter } from "./routes/files";
 import { llmRouter } from "./routes/llm";
 import { exportRouter, importRouter } from "./routes/export-import";
 import { libraryRouter } from "./routes/library";
 
+recoverInterruptedRuns();
 const app = new Hono();
 
 app.use("*", logger());
@@ -21,6 +24,7 @@ app.route("/api/workflows", workflowsRouter);
 app.route("/api/nodes", nodesRouter);
 app.route("/api/connections", connectionsRouter);
 app.route("/api/execute", executeRouter);
+app.route("/api/diagnosis", diagnosisRouter);
 app.route("/api/upload", uploadRouter);
 app.route("/api/files", filesRouter);
 app.route("/api/llm", llmRouter);

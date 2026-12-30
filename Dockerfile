@@ -11,12 +11,12 @@ COPY packages/db/package.json ./packages/db/
 COPY packages/llm/package.json ./packages/llm/
 COPY packages/prompts/package.json ./packages/prompts/
 COPY packages/agent-runtime/package.json ./packages/agent-runtime/
-RUN bun install --frozen-lockfile
+# Skip native install hooks for the development-only Drizzle CLI driver.
+# The server runs migrations directly through bun:sqlite.
+RUN bun install --frozen-lockfile --ignore-scripts
 
 # ---- builder: Vite-build the SPA ----
-FROM base AS builder
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS builder
 COPY . .
 RUN bun run build
 

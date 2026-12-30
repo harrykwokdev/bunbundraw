@@ -21,6 +21,7 @@ function LoadingScreen() {
 
 export default function App() {
   const activateWorkflow = useWorkflowStore((s) => s.activateWorkflow);
+  const workflowId = useWorkflowStore((s) => s.workflowId);
   const [ready, setReady] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
 
@@ -47,8 +48,12 @@ export default function App() {
 
         if (cancelled) return;
 
+        const requested = new URL(location.href).searchParams.get("workflow");
+        if (requested && !workflows.some((w) => w.id === requested)) {
+          throw new Error("该工作流不存在或已删除。请从首页选择其他工作流。");
+        }
         const bundle = workflows.length > 0
-          ? await loadWorkflow(workflows[0].id)
+          ? await loadWorkflow(requested || workflows[0].id)
           : await createWorkflow("我的工作流");
 
         if (!cancelled) activateWorkflow(bundle);
@@ -68,6 +73,14 @@ export default function App() {
     };
   }, [activateWorkflow]);
 
+  useEffect(() => {
+    if (!workflowId || DEMO_MODE) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get("workflow") !== workflowId) url.searchParams.delete("node");
+    url.searchParams.set("workflow", workflowId);
+    history.replaceState(history.state, "", url);
+  }, [workflowId]);
+
   if (!ready) {
     return <LoadingScreen />;
   }
@@ -82,6 +95,7 @@ export default function App() {
           <div style={{ fontSize: 13, lineHeight: 1.6, color: "#64748b", marginBottom: 18 }}>
             {startupError}
           </div>
+          <a href={location.pathname} style={{ marginRight: 16 }}>返回首页</a>
           <button
             type="button"
             onClick={() => window.location.reload()}

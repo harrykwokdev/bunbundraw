@@ -1,3 +1,6 @@
+export type { NodeRecord } from "@researchflow/shared";
+import type { NodeRecord, NodeStatus, RunSummary } from "@researchflow/shared";
+
 export interface LLMSettings {
   provider?: string;
   apiKey?: string;
@@ -21,19 +24,6 @@ export interface NodeConfig {
   temperature?: number;
   question?: string;
   [key: string]: unknown;
-}
-
-export interface NodeRecord {
-  id: string;
-  workflowId: string;
-  type: string;
-  positionX: number;
-  positionY: number;
-  config: string | null;
-  inputData: string | null;
-  outputData: string | null;
-  status: string | null;
-  errorMessage: string | null;
 }
 
 export interface UpstreamOutput {
@@ -72,7 +62,7 @@ export interface NodeContext {
   signal?: AbortSignal;
   onChunk?: (accumulatedText: string) => void;
   emitStatus: (
-    status: string,
+    status: NodeStatus,
     extra?: Record<string, unknown>,
   ) => Promise<void>;
 }
@@ -87,6 +77,7 @@ export interface NodeExecutor {
   type: string;
   category: "data" | "function";
   requiresLLM: boolean;
+  reuseOutput?: boolean;
   execute(ctx: NodeContext): Promise<NodeExecutionResult>;
 }
 
@@ -94,7 +85,7 @@ export function defineNode(spec: NodeExecutor): NodeExecutor {
   return spec;
 }
 
-export interface ExecutionResult {
+export interface ExecutionResult extends RunSummary {
   completed: Map<string, string>;
   createdChildNodes: CreatedChildNode[];
   createdChildConnections: CreatedChildConnection[];

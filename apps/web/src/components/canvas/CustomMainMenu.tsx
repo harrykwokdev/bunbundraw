@@ -22,7 +22,9 @@ export function CustomMainMenu() {
   const clearWorkflow = useWorkflowStore((state) => state.clearWorkflow);
 
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [operating, setBusy] = useState(false);
+  const running = useWorkflowStore((s) => s.run?.status === "running");
+  const busy = operating || running;
   const [operationError, setOperationError] = useState<string | null>(null);
 
   const refreshWorkflows = useCallback(async () => {

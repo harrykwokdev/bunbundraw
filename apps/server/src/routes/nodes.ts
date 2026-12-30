@@ -5,6 +5,7 @@ import {
   getStoredFilePath,
   GraphSyncError,
   syncWorkflowGraph,
+  workflowIsRunning,
 } from "@researchflow/agent-runtime";
 import {
   createNodeSchema,
@@ -26,8 +27,9 @@ nodesRouter.post("/", async (c) => {
 
     const existing = await db.select().from(nodes).where(eq(nodes.id, id));
     if (existing.length > 0) return c.json(existing[0]);
+    if (workflowIsRunning(workflowId)) return c.json({ error: "工作流运行中，请稍后再编辑" }, 409);
 
-    const [created] = await db
+    const created = db
       .insert(nodes)
       .values({
         id,
@@ -39,7 +41,7 @@ nodesRouter.post("/", async (c) => {
         inputData: inputData ? JSON.stringify(inputData) : null,
         status: "idle",
       })
-      .returning();
+      .returning().get();
     return c.json(created, 201);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -69,7 +71,9 @@ nodesRouter.put("/", async (c) => {
     if ("status" in updates) setValues.status = updates.status;
     if ("errorMessage" in updates) setValues.errorMessage = updates.errorMessage;
     if (Object.keys(setValues).length === 0) return c.json({ ok: true });
-    await db.update(nodes).set(setValues).where(eq(nodes.id, id));
+    const owner = db.select({ id: nodes.workflowId }).from(nodes).where(eq(nodes.id, id)).get();
+    if (owner && workflowIsRunning(owner.id)) return c.json({ error: "工作流运行中，请稍后再编辑" }, 409);
+    db.update(nodes).set(setValues).where(eq(nodes.id, id)).run();
     return c.json({ ok: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -84,11 +88,14 @@ nodesRouter.delete("/", async (c) => {
     if (!parsed.ok) return parsed.response;
     const { id } = parsed.data;
 
-    // Delete associated physical files if any
-    const associatedFiles = await db
-      .select()
-      .from(files)
-      .where(eq(files.nodeId, id));
+    const owner = db.select({ id: nodes.workflowId }).from(nodes).where(eq(nodes.id, id)).get();
+    if (owner && workflowIsRunning(owner.id)) return c.json({ error: "工作流运行中，请稍后再编辑" }, 409);
+    const associatedFiles = db.select().from(files).where(eq(files.nodeId, id)).all();
+    db.transaction(tx => {
+      tx.delete(files).where(eq(files.nodeId, id)).run();
+      tx.delete(connections).where(or(eq(connections.sourceNodeId, id), eq(connections.targetNodeId, id))).run();
+      tx.delete(nodes).where(eq(nodes.id, id)).run();
+    });
     for (const f of associatedFiles) {
       if (f.filePath) {
         const fullPath = getStoredFilePath(f.filePath);
@@ -101,14 +108,6 @@ nodesRouter.delete("/", async (c) => {
       }
     }
 
-    // Cascade delete files and connections
-    await db.delete(files).where(eq(files.nodeId, id));
-    await db
-      .delete(connections)
-      .where(
-        or(eq(connections.sourceNodeId, id), eq(connections.targetNodeId, id)),
-      );
-    await db.delete(nodes).where(eq(nodes.id, id));
     return c.json({ ok: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

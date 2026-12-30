@@ -18,6 +18,7 @@ export const librarySearchNode = defineNode({
   type: "library-search",
   category: "data",
   requiresLLM: false,
+  reuseOutput: true,
   async execute({ config }) {
     const query = String(config.query ?? "").trim();
     if (!query) {

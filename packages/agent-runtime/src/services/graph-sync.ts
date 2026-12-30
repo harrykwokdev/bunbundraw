@@ -1,6 +1,8 @@
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { connections, files, getDb, nodes, workflows } from "@researchflow/db";
-import { canConnect, getModule, type SyncGraphInput } from "@researchflow/shared";
+import { canConnect, getModule, isGenerationLink, legacyPlanOwners, type SyncGraphInput } from "@researchflow/shared";
+import { workflowIsRunning } from "./run-state";
+import { expireWaiting } from "./rounds";
 import { getStoredFilePath } from "./files";
 
 export class GraphSyncError extends Error {
@@ -10,7 +12,10 @@ export class GraphSyncError extends Error {
   }
 }
 
-function validateGraph(input: SyncGraphInput) {
+export function validateGraph(input: {
+  nodes: Array<{id: string; type: string}>;
+  connections: SyncGraphInput["connections"];
+}) {
   const nodeIds = input.nodes.map((node) => node.id);
   if (new Set(nodeIds).size !== nodeIds.length) {
     throw new GraphSyncError("工作流包含重复节点 ID");
@@ -86,8 +91,10 @@ function validateGraph(input: SyncGraphInput) {
 
 export async function syncWorkflowGraph(input: SyncGraphInput) {
   const db = await getDb();
-  const { workflowId, canvasState, nodes: nodeData, connections: connectionData } = input;
-  const nodeIds = validateGraph(input);
+  const { workflowId, canvasState, nodes: nodeData } = input;
+  const connectionData = input.connections.filter((edge) => !isGenerationLink(edge));
+  const owners = legacyPlanOwners(nodeData, input.connections);
+  const nodeIds = validateGraph({ nodes: nodeData, connections: connectionData });
 
   const [workflow] = await db
     .select({ id: workflows.id })
@@ -128,7 +135,7 @@ export async function syncWorkflowGraph(input: SyncGraphInput) {
     type: node.type,
     positionX: node.positionX,
     positionY: node.positionY,
-    config: JSON.stringify(node.config),
+    config: JSON.stringify({ ...owners.get(node.id), ...node.config }),
     inputData: JSON.stringify(node.inputData),
     outputData:
       node.outputData === undefined
@@ -140,12 +147,16 @@ export async function syncWorkflowGraph(input: SyncGraphInput) {
     errorMessage: node.errorMessage ?? null,
   }));
 
+  if (workflowIsRunning(workflowId)) throw new GraphSyncError("工作流运行中，请稍后再保存", 409);
+  const revision = input.revision === undefined ? 0 : input.revision + 1;
   db.transaction((transaction) => {
-    transaction
+    const saved = transaction
       .update(workflows)
-      .set({ canvasState: JSON.stringify(canvasState), updatedAt: Date.now() })
-      .where(eq(workflows.id, workflowId))
-      .run();
+      .set({ revision, canvasState: JSON.stringify(canvasState), updatedAt: Date.now() })
+      .where(and(eq(workflows.id, workflowId), eq(workflows.revision, input.revision ?? 0)))
+      .returning({ id: workflows.id }).get();
+    if (!saved) throw new GraphSyncError("画布已更新，为保护新分支已停止保存。请重新加载工作流", 409);
+    expireWaiting(transaction, workflowId);
 
     transaction.delete(connections).where(eq(connections.workflowId, workflowId)).run();
 
@@ -203,6 +214,7 @@ export async function syncWorkflowGraph(input: SyncGraphInput) {
   );
 
   return {
+    revision,
     syncedNodes: nodeData.length,
     syncedConnections: connectionData.length,
     deletedNodes: staleNodeIds.length,

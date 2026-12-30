@@ -11,6 +11,7 @@
   "dependencies": {
     "@researchflow/agent-runtime": "workspace:*",
     "@researchflow/shared": "workspace:*",
+    "lucide-react": "0.552.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-markdown": "^10.1.0",
