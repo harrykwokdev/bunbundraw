@@ -1,5 +1,4 @@
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { CitedText, CitationMarkdown } from './EvidencePanel';
 import type {
   AnalyzeOutput,
   SummarizeOutput,
@@ -43,7 +42,7 @@ function MD({ children }: { children: string | undefined | null }) {
   if (!children) return null;
   return (
     <div className="rf-md" style={{ fontSize: 12 }}>
-      <Markdown remarkPlugins={[remarkGfm]}>{children}</Markdown>
+      <CitationMarkdown>{children}</CitationMarkdown>
     </div>
   );
 }
@@ -62,7 +61,7 @@ function MDCard({ children }: { children: string | undefined | null }) {
         border: '1px solid var(--rf-border)',
       }}
     >
-      <Markdown remarkPlugins={[remarkGfm]}>{children}</Markdown>
+      <CitationMarkdown>{children}</CitationMarkdown>
     </div>
   );
 }
@@ -108,7 +107,7 @@ export function AnalyzeResult({ data }: { data: AnalyzeOutput }) {
       <div style={tagList}>
         {data.contributions?.map((c, i) => (
           <span key={i} style={{ ...tag, backgroundColor: 'var(--rf-success-bg)', color: 'var(--rf-success)' }}>
-            {c}
+            <CitedText>{c}</CitedText>
           </span>
         ))}
       </div>
@@ -117,7 +116,7 @@ export function AnalyzeResult({ data }: { data: AnalyzeOutput }) {
       <div style={tagList}>
         {data.limitations?.map((l, i) => (
           <span key={i} style={{ ...tag, backgroundColor: 'var(--rf-error-bg)', color: 'var(--rf-error)' }}>
-            {l}
+            <CitedText>{l}</CitedText>
           </span>
         ))}
       </div>
@@ -138,7 +137,7 @@ export function SummarizeResult({ data }: { data: SummarizeOutput }) {
       <div style={tagList}>
         {data.themes?.map((t, i) => (
           <span key={i} style={{ ...tag, backgroundColor: 'var(--rf-info-bg)', color: 'var(--rf-info)' }}>
-            {t}
+            <CitedText>{t}</CitedText>
           </span>
         ))}
       </div>
@@ -147,7 +146,7 @@ export function SummarizeResult({ data }: { data: SummarizeOutput }) {
       <div style={tagList}>
         {data.gaps?.map((g, i) => (
           <span key={i} style={{ ...tag, backgroundColor: 'var(--rf-warning-bg)', color: 'var(--rf-warning)' }}>
-            {g}
+            <CitedText>{g}</CitedText>
           </span>
         ))}
       </div>

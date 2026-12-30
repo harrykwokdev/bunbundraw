@@ -1,3 +1,4 @@
+import { getAllModules, getModule } from "@researchflow/shared";
 import type { NodeExecutor } from "./contracts";
 import { textInputNode } from "./nodes/text-input";
 import { pdfInputNode } from "./nodes/pdf-input";
@@ -33,9 +34,21 @@ const ALL: NodeExecutor[] = [
   refineNode,
 ];
 
+for (const executor of ALL) {
+  const mod = getModule(executor.type);
+  if (mod.requiresLLM !== executor.requiresLLM || mod.category !== executor.category) {
+    throw new Error(`节点定义不一致: ${executor.type}`);
+  }
+}
+
 export const NODE_REGISTRY: ReadonlyMap<string, NodeExecutor> = new Map(
   ALL.map((n) => [n.type, n]),
 );
+
+if (NODE_REGISTRY.size !== ALL.length) throw new Error("执行器重复注册");
+for (const mod of getAllModules()) {
+  if (!NODE_REGISTRY.has(mod.type)) throw new Error(`缺少节点执行器: ${mod.type}`);
+}
 
 export function getNodeExecutor(type: string): NodeExecutor {
   const exec = NODE_REGISTRY.get(type);

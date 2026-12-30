@@ -13,70 +13,56 @@ function sameEdge(left: WorkflowConnection, right: WorkflowConnection) {
   );
 }
 
+// A downstream result cannot also be an input to the same step.
+export function dependentIds(source: string, connections: WorkflowConnection[]) {
+  const children = new Map<string, string[]>();
+  for (const edge of connections) {
+    const targets = children.get(edge.sourceNodeId) ?? [];
+    targets.push(edge.targetNodeId);
+    children.set(edge.sourceNodeId, targets);
+  }
+  const affected = new Set([source]);
+  for (const id of affected) {
+    for (const child of children.get(id) ?? []) affected.add(child);
+  }
+  return affected;
+}
+
 export function addConnectionIfAbsent(connection: WorkflowConnection) {
   const store = useWorkflowStore.getState();
-  if (store.connections.some((existing) => sameEdge(existing, connection))) {
+  if (store.run?.status === "running") return false;
+  if (store.connections.some((existing) => sameEdge(existing, connection))) return false;
+  if (dependentIds(connection.targetNodeId, store.connections).has(connection.sourceNodeId)) {
+    store.setSaveStatus("error", "不能创建环形依赖");
     return false;
-  }
-  const downstream = new Map<string, string[]>();
-  for (const existing of store.connections) {
-    const targets = downstream.get(existing.sourceNodeId) ?? [];
-    targets.push(existing.targetNodeId);
-    downstream.set(existing.sourceNodeId, targets);
-  }
-  const queue = [connection.targetNodeId];
-  const visited = new Set<string>();
-  while (queue.length > 0) {
-    const nodeId = queue.pop()!;
-    if (nodeId === connection.sourceNodeId) {
-      store.setSaveStatus("error", "不能创建环形依赖");
-      return false;
-    }
-    if (visited.has(nodeId)) continue;
-    visited.add(nodeId);
-    queue.push(...(downstream.get(nodeId) ?? []));
   }
   store.addConnection(connection);
   return true;
 }
 
+function invalidateResult(editor: Editor, id: string) {
+  const shape = editor.getShape(id as TLShapeId);
+  if (!shape || (shape.type !== "data-node" && shape.type !== "function-node")) return;
+  const { status, outputData } = shape.props;
+  if (status === "stale" || (status === "idle" && !outputData && !shape.props.errorMessage)) return;
+  // Keep a completed answer visible for comparison. Partial streams and
+  // errors never become readable or reusable results after an edit.
+  editor.updateShape({
+    id: shape.id,
+    type: shape.type,
+    props: status === "done" && outputData
+      ? { status: "stale", errorMessage: "" }
+      : { status: "idle", outputData: "", errorMessage: "" },
+  });
+}
+
 export function invalidateDownstreamNodes(editor: Editor, sourceNodeId: string) {
-  const connections = useWorkflowStore.getState().connections;
-  const downstream = new Map<string, string[]>();
-  for (const connection of connections) {
-    const targets = downstream.get(connection.sourceNodeId) ?? [];
-    targets.push(connection.targetNodeId);
-    downstream.set(connection.sourceNodeId, targets);
-  }
-
-  const visited = new Set<string>();
-  const queue = [...(downstream.get(sourceNodeId) ?? [])];
-  while (queue.length > 0) {
-    const nodeId = queue.pop()!;
-    if (visited.has(nodeId)) continue;
-    visited.add(nodeId);
-    queue.push(...(downstream.get(nodeId) ?? []));
-
-    const shapeId = nodeId as unknown as TLShapeId;
-    const shape = editor.getShape(shapeId);
-    if (!shape || (shape.type !== "data-node" && shape.type !== "function-node")) continue;
-    editor.updateShape({
-      id: shapeId,
-      type: shape.type,
-      props: { status: "idle", outputData: "", errorMessage: "" },
-    });
-  }
+  const ids = dependentIds(sourceNodeId, useWorkflowStore.getState().connections);
+  ids.delete(sourceNodeId);
+  for (const id of ids) invalidateResult(editor, id);
 }
 
 export function invalidateNodeAndDownstream(editor: Editor, nodeId: string) {
-  const shapeId = nodeId as unknown as TLShapeId;
-  const shape = editor.getShape(shapeId);
-  if (shape && (shape.type === "data-node" || shape.type === "function-node")) {
-    editor.updateShape({
-      id: shapeId,
-      type: shape.type,
-      props: { status: "idle", outputData: "", errorMessage: "" },
-    });
-  }
+  invalidateResult(editor, nodeId);
   invalidateDownstreamNodes(editor, nodeId);
 }

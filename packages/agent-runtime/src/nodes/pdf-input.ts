@@ -22,6 +22,7 @@ export const pdfInputNode = defineNode({
         output = JSON.stringify({
           fileName: fileRows[0]?.fileName,
           content: extractedText,
+          pageOffsets: JSON.parse(fileRows[0].metadata || "{}")?.pageOffsets,
         });
       }
     } catch (err) {
@@ -31,8 +32,8 @@ export const pdfInputNode = defineNode({
     if (!output) {
       try {
         const parsed = JSON.parse(node.inputData ?? "{}");
-        const content = parsed.content ?? parsed.textPreview ?? "";
-        if (content && content.trim().length > 50) {
+        const content = parsed?.content ?? parsed?.textPreview ?? "";
+        if (typeof content === "string" && content.trim().length > 50) {
           output = JSON.stringify({ fileName: parsed.fileName, content });
         }
       } catch {}
@@ -41,8 +42,8 @@ export const pdfInputNode = defineNode({
     if (!output) {
       try {
         const parsed = JSON.parse(node.inputData ?? "{}");
-        const savedName = parsed.filePath ?? "";
-        if (savedName) {
+        const savedName = parsed?.filePath;
+        if (typeof savedName === "string" && savedName) {
           const fullPath = getStoredFilePath(savedName);
           if (await Bun.file(fullPath).exists()) {
             const pdfResult = await parsePDF(fullPath);
@@ -50,6 +51,7 @@ export const pdfInputNode = defineNode({
               output = JSON.stringify({
                 fileName: parsed.fileName,
                 content: pdfResult.text,
+                pageOffsets: pdfResult.metadata.pageOffsets,
               });
             }
           }
@@ -59,6 +61,7 @@ export const pdfInputNode = defineNode({
       }
     }
 
-    return { output: output || (node.inputData ?? "") };
+    if (!output) throw new Error("未提取到 PDF 正文，请上传可读取的 PDF");
+    return { output };
   },
 });

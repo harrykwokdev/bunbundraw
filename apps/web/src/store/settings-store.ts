@@ -1,4 +1,6 @@
+import { readyModel } from '@researchflow/shared';
 import { create } from 'zustand';
+import { DEMO_MODE } from '../lib/demo';
 
 export type ConfigStatus = 'unknown' | 'testing' | 'ok' | 'error';
 
@@ -19,7 +21,7 @@ export interface AppSettings {
 const STORAGE_KEY = 'researchflow-settings';
 
 function genId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  return crypto.randomUUID();
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -29,7 +31,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 function loadSettings(): AppSettings {
-  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
+  if (DEMO_MODE || typeof window === 'undefined') return DEFAULT_SETTINGS;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -44,6 +46,8 @@ function loadSettings(): AppSettings {
 
 interface SettingsState {
   settings: AppSettings;
+  availableModels: Record<string, string[]>;
+  setAvailableModels: (id: string, models: string[]) => void;
   configStatus: Record<string, ConfigStatus>;
   configError: Record<string, string>;
   initialized: boolean;
@@ -54,15 +58,18 @@ interface SettingsState {
   setActive: (id: string) => void;
   getActiveProvider: () => LLMConfig | undefined;
   setConfigStatus: (id: string, status: ConfigStatus, error?: string) => void;
-  updatePromptTemplate: (moduleType: string, template: string) => void;
+  updatePromptTemplate: (moduleType: string, template?: string) => void;
 }
 
 function save(settings: AppSettings) {
+  if (DEMO_MODE) return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
+  availableModels: {},
+  setAvailableModels: (id, models) => set((s) => ({availableModels: {...s.availableModels, [id]: models}})),
   configStatus: {},
   configError: {},
   initialized: false,
@@ -89,7 +96,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const configs = state.settings.configs.map((c) => c.id === id ? { ...c, ...updates } : c);
       const settings = { ...state.settings, configs };
       save(settings);
-      return { settings };
+      return {
+        settings,
+        configStatus: { ...state.configStatus, [id]: 'unknown' as const },
+        configError: { ...state.configError, [id]: '' },
+        availableModels: Object.keys(updates).every((key) => key === "model") ? state.availableModels : { ...state.availableModels, [id]: [] },
+      };
     }),
 
   removeConfig: (id) =>
@@ -112,8 +124,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   getActiveProvider: () => {
     const { configs, activeId } = get().settings;
-    if (activeId) return configs.find((c) => c.id === activeId);
-    return configs.find((c) => c.apiKey);
+    return configs.find((c) => c.id === activeId && readyModel(c)) ?? configs.find(readyModel);
   },
 
   setConfigStatus: (id, status, error?) =>
@@ -124,7 +135,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   updatePromptTemplate: (moduleType, template) =>
     set((state) => {
-      const promptTemplates = { ...state.settings.promptTemplates, [moduleType]: template };
+      const promptTemplates = { ...state.settings.promptTemplates };
+      if (template === undefined) delete promptTemplates[moduleType];
+      else promptTemplates[moduleType] = template;
       const settings = { ...state.settings, promptTemplates };
       save(settings);
       return { settings };

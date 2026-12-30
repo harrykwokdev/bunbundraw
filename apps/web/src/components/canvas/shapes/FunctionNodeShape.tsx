@@ -1,3 +1,4 @@
+import { ModuleIcon } from '../ModuleIcon';
 import {
   BaseBoxShapeUtil,
   HTMLContainer,
@@ -105,23 +106,23 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
     let providerInfo = '';
     let currentSlot = '';
     try {
-      if (parsedConfig._provider) {
+      if (status === 'done' && parsedConfig._provider) {
         const label = (parsedConfig._provider as string) === 'anthropic' ? 'Claude' : (parsedConfig._provider as string);
-        providerInfo = parsedConfig._model ? `${label}/${parsedConfig._model as string}` : label;
+        providerInfo = typeof parsedConfig._model === 'string' ? parsedConfig._model : label;
       }
       if (parsedConfig._currentSlot) {
         currentSlot = parsedConfig._currentSlot as string;
       }
     } catch {}
 
-    let moduleIcon = colors.icon;
     let moduleLabel = colors.label;
     let moduleDescription = '';
     let hasOutput = true;
     try {
       const mod = getModule(moduleType);
-      moduleIcon = mod.icon;
-      moduleLabel = mod.label;
+      moduleLabel = typeof parsedConfig._label === 'string' ? parsedConfig._label :
+        moduleType === 'ask' && parsedConfig._previousAnswerId ? '新回答' :
+        moduleType === 'ask' && parsedConfig.question ? String(parsedConfig.question) : mod.label;
       moduleDescription = mod.description;
       hasOutput = mod.outputType !== null;
     } catch {}
@@ -134,9 +135,9 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
           : currentSlot
             ? `生成中 ${currentSlot}`
             : '生成中';
-      let streamPreview = '';
+      let streamPreview = moduleType === 'planner' ? '正在编排研究步骤…' : '';
       try {
-        if (status === 'running' && outputData) {
+        if (status === 'running' && outputData && moduleType !== 'planner') {
           const raw = typeof outputData === 'string' ? outputData : JSON.stringify(outputData);
           const parsed = parseLLMOutput(raw);
           if (parsed) {
@@ -159,11 +160,11 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
       );
     } else if (status === 'error' && errorMessage) {
       content = <div style={{ color: 'var(--rf-error)', fontSize: 11 }}>{errorMessage}</div>;
-    } else if (status === 'done' && outputData) {
+    } else if ((status === 'done' || status === 'stale') && outputData) {
       let previewText = '';
       try {
         const raw = typeof outputData === 'string' ? outputData : JSON.stringify(outputData);
-        if (moduleType === 'ask') {
+        if (['ask', 'planner', 'refine', 'library-save'].includes(moduleType)) {
           try {
             const parsed = JSON.parse(raw);
             previewText = typeof parsed === 'string' ? parsed : (parsed.answer || parsed.content || raw);
@@ -182,13 +183,14 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
             .replace(/\[(.+?)\]\(.+?\)/g, '$1')
             .replace(/\n{2,}/g, '\n')
             .trim();
+          if (moduleType === 'planner') previewText = previewText.split('\n').slice(0, 3).join('\n');
         } else {
           const parsed = parseLLMOutput(raw);
           if (parsed) {
             previewText = getOutputSummary(moduleType, parsed);
           }
           if (!previewText) {
-            previewText = typeof parsed === 'string' ? parsed : JSON.stringify(parsed);
+            previewText = typeof parsed === 'string' ? parsed : (parsed ? JSON.stringify(parsed) : raw);
           }
         }
       } catch {
@@ -284,7 +286,7 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
                 flexShrink: 0,
               }}
             >
-              {moduleIcon}
+              <ModuleIcon type={moduleType} size={15} />
             </span>
             <span
               style={{
@@ -297,8 +299,13 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
                 whiteSpace: 'nowrap',
               }}
             >
-              {moduleLabel}
+              <span title={moduleLabel}>{moduleLabel}</span>
             </span>
+            {status === 'done' && !!parsedConfig._reviewStatus
+              ? <span style={{ color: parsedConfig._reviewStatus === 'supported' ? '#227454' : '#92560b', fontSize: 11 }}>
+                {parsedConfig._reviewStatus === 'supported' ? '已复核' : parsedConfig._reviewStatus === 'insufficient' ? '证据不足' : '待复核'}
+              </span>
+              : status !== 'idle' && <span style={{ color: statusCfg.color, fontSize: 10 }}>{statusCfg.label}</span>}
             {providerInfo && (
               <span
                 title={providerInfo}
@@ -306,7 +313,7 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
                   fontSize: 10,
                   color: 'var(--rf-text-dim)',
                   fontWeight: 500,
-                  maxWidth: 110,
+                  maxWidth: 82,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
@@ -327,7 +334,7 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
 
           {isRunning && <div className="rf-progress-bar" />}
 
-          <div
+          {moduleType !== 'planner' && <div
             data-port={shape.id}
             data-side="left"
             title="输入端口"
@@ -373,7 +380,7 @@ export class FunctionNodeShapeUtil extends BaseBoxShapeUtil<FunctionNodeShape> {
                 store.cancelConnecting();
               }
             }}
-          />
+          />}
           {hasOutput && (
             <div
               data-port={shape.id}

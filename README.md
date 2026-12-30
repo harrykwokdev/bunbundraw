@@ -27,19 +27,21 @@ A visual research agent (可视化科研 Agent). Drag nodes onto an infinite can
 
 **🌐 Live UI preview**: [harrykwokdev.github.io/bunbundraw](https://harrykwokdev.github.io/bunbundraw/)
 
-The hosted version is a **static UI preview** — you can drag nodes around and
-explore the interface, but running nodes, file uploads, and the cross-workflow
-library all require the local backend. The [Quick Start](#quick-start) below
-gets you a fully functional instance in under a minute.
+Choose **打开示例画布** to explore a saved comparison of DPR and BEIR. Click
+either citation to highlight the matching abstract excerpt and open its source.
+You can also type a goal and choose **添加到画布** to create your own nodes.
+The demo resets on refresh and needs no API key. To run models, upload files
+or save workflows, follow the [local setup](#quick-start).
 
-<!--
-Once you have a screenshot/GIF, replace the block above with:
+### Continue research on the canvas · v0.2.0-preview.1
 
-![ResearchFlow canvas](docs/demo.gif)
+Select a completed, up-to-date answer and choose **继续研究**. Pick the sources to review and optionally allow one arXiv paper by ID. **开始诊断** asks the model to identify gaps. If the evidence is sufficient or the gap cannot be filled within that scope, the agent explains why it stopped.
 
-Recommended capture: a planner node accepting a goal, the resulting DAG
-materialising on the canvas, then one downstream node running.
--->
+When the agent proposes a [new branch](docs/phase-3c/AC-02-preview.png), check the sources and call limits before choosing **确认并继续**. The agent keeps the original answer, reuses selected sources, and checks the new answer against the passages it read. A round allows up to three model requests and one lookup. Open the [research history](docs/phase-3c/journal.png) to see what ran and why it stopped.
+
+![A new answer on the canvas reuses DPR, adds BEIR and flags the missing cost comparison](docs/phase-3c/AC-02-answer.png)
+
+The screenshot and [continuation checks](progress.md) use fixed examples. Legacy workflow regression and a live DeepSeek Flash review are [still pending](todo.md).
 
 ## Tech Stack
 
@@ -83,6 +85,22 @@ bun run dev            # migrations run automatically; Vite :3000 + Hono :3001
 
 Open [http://localhost:3000](http://localhost:3000). API keys are entered in the in-app **Settings** panel and stored in browser localStorage.
 
+### Run a visual workflow
+
+1. Enter a goal on an empty canvas or open **Agent** with no materials selected. Choose a model and generate a plan. Execution waits for your review.
+2. Open a step in the plan to see its purpose and adjust the inputs, prompt or model. New model-powered steps inherit the Planner's model. Dashed lines show which node generated a step or idea. Solid lines carry data.
+3. Preview the execution scope, including any library writes. **运行计划** runs the reviewed steps without regenerating them. **仅此步** reads local text or PDFs and reuses completed inputs. **连同上下游** runs a branch and its dependencies. Select a search or fetch node directly to refresh a cached result.
+4. Follow progress, cancel or jump to a failed step on the canvas. Partial success means at least one output branch succeeded while another failed.
+5. Select one or more materials or completed results and choose **问 Agent**. Each follow-up becomes a connected question node. In a new answer, click a numbered citation to inspect the corresponding model input and locate its source. Citations identify input materials and do not verify claims.
+
+Editing a dependency marks affected answers **待更新**. You can still read the previous answer, but you must rerun it before reusing it or opening its citations. Replanning replaces the generated steps after confirmation and validation. If a new plan would disconnect a manually wired branch, the previous graph stays in place and the Planner explains the conflict.
+
+### Review the evidence
+
+Answers, analyses and reviews link citations to individual papers, PDF pages and other inputs. Open a citation to see matching text, jump to the original node or follow the source link. Exact matches confirm that a passage was present in the input. Check the context before accepting a claim. See the [DeepSeek Flash research run and reproduction guide](docs/phase-2.md).
+
+Settings offers provider presets, account model discovery for supported endpoints, and a connection test. Select a version on an individual step to keep the default configuration intact. Local Ollama accepts an empty key. A canvas URL can reopen the selected step in the same local project.
+
 ## Scripts
 
 | Command | What it does |
@@ -109,7 +127,7 @@ Open [http://localhost:3000](http://localhost:3000). API keys are entered in the
 - 🌐 `web-fetch` — download URL, strip boilerplate, extract main text
 - 📚 `library-search` — full-text search the cross-workflow library
 
-**LLM-powered functions**
+**Workflow functions**
 - 🔍 `analyze` — single-source 4-axis breakdown (problem / method / contribution / limitation)
 - 📋 `summarize` — multi-source synthesis with theme/gap/comparison extraction
 - 💡 `idea-gen` — generate research directions; supports multi-model "idea slots"
@@ -119,7 +137,7 @@ Open [http://localhost:3000](http://localhost:3000). API keys are entered in the
 - 🧭 `planner` — turn a natural-language research goal into a DAG, auto-materialised on canvas
 - 🧐 `critic` — strict structured review with per-dimension scores and concrete suggestions
 - 🔁 `refine` — self-critique → self-rewrite loop until a quality threshold is met
-- 💾 `library-save` — persist upstream output to the cross-workflow library
+- 💾 `library-save` — persist upstream output to the cross-workflow library without an LLM
 
 ### Platform
 
@@ -145,10 +163,12 @@ All endpoints live on the Hono server (`:3001` in dev; same port as web in prod)
 | `/api/nodes/:workflowId` | GET | List all nodes for a workflow |
 | `/api/nodes/sync` | POST | Atomically synchronize the current nodes and connections |
 | `/api/connections` | GET / POST / DELETE | Manage connections |
-| `/api/execute` | POST | Execute from a node (SSE response) |
+| `/api/execute` | POST | Start one run per workflow with optional `runId`, `modelsByNode` and `scope` (`branch` by default, `node` for a single step or `plan` for a Planner's generated steps). SSE reports node progress, then `done`, `partial`, `error` or `cancelled` before `[DONE]`. |
+| `/api/execute/cancel` | POST | Stop a matching run using its `workflowId` and `runId` |
 | `/api/upload` | POST | Upload a file (multipart form) |
 | `/api/files/:path` | GET | Stream an uploaded file (`Bun.file` zero-copy) |
 | `/api/llm/test` | POST | Test an LLM provider/key |
+| `/api/llm/models` | POST | List account model IDs for a supported preset |
 | `/api/llm/stream` | POST | Direct LLM streaming chat (SSE) |
 | `/api/export?workflowId=...` | GET | Export workflow as JSON |
 | `/api/import` | POST | Import workflow from JSON |

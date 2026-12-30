@@ -1,0 +1,33 @@
+/* Leave the canvas origin at (0, 0) for pointer coordinates and keep the
+   preview notice clear of tldraw's toolbar and the portalled inspector. */
+body:has(.rf-demo) { --rf-demo-height: 36px; }
+.rf-demo {
+  height: 100dvh;
+  display: grid;
+  grid-template: minmax(0, 1fr) var(--rf-demo-height) / minmax(0, 1fr);
+  overflow: hidden;
+}
+body:has(.rf-demo) .rf-detail { max-height: calc(100dvh - var(--rf-demo-height)); }
+.rf-demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #f2f1ff;
+  color: #514e70;
+  border-top: 1px solid #dedbf6;
+  font: 12px/1.4 var(--rf-font-sans);
+}
+.rf-demo-bar :is(strong, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #4937b4;
+  font-weight: 600;
+}
+.rf-demo-bar a { padding: 6px 0; }
+.rf-demo-bar a:hover { text-decoration: underline; }
+@media (max-width: 620px) {
+  .rf-demo-info { display: none; }
+  .rf-demo-bar { gap: 10px; }
+}

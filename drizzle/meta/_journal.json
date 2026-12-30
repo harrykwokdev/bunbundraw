@@ -8,6 +8,20 @@
       "when": 1786239790879,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798592025159,
+      "tag": "0001_research_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798595288247,
+      "tag": "0002_research_rounds",
+      "breakpoints": true
     }
   ]
 }

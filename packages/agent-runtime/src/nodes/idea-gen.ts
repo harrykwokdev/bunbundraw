@@ -1,131 +1,8 @@
-import { eq } from "drizzle-orm";
 import { buildIdeaGenPrompt } from "@researchflow/prompts";
-import { getDb, nodes, connections } from "@researchflow/db";
-import {
-  defineNode,
-  type CreatedChildNode,
-  type CreatedChildConnection,
-  type NodeContext,
-} from "../contracts";
+import { defineNode, type NodeContext } from "../contracts";
+import { replaceGeneratedGraph } from "../services/generated-graph";
 import { collectStream, getInputs } from "../helpers";
 import { parseLLMOutput } from "../output-parser";
-
-const SPACING_X = 220;
-const START_Y_OFFSET = 200;
-
-async function createIdeaChildNodes(
-  parentId: string,
-  workflowId: string,
-  parentX: number,
-  parentY: number,
-  ideas: unknown[],
-): Promise<{
-  childNodes: CreatedChildNode[];
-  childConns: CreatedChildConnection[];
-}> {
-  const db = await getDb();
-
-  const existing = await db
-    .select()
-    .from(nodes)
-    .where(eq(nodes.workflowId, workflowId));
-
-  const childNodes = existing
-    .filter((n) => n.type === "text-input" && n.config)
-    .filter((n) => {
-      try {
-        const cfg = JSON.parse(n.config || "{}");
-        return cfg._parentId === parentId;
-      } catch {
-        return false;
-      }
-    });
-
-  if (childNodes.length > 0) {
-    for (const cn of childNodes) {
-      const idx = (JSON.parse(cn.config || "{}")._ideaIndex ?? -1) as number;
-      if (idx >= 0 && idx < ideas.length) {
-        const idea = ideas[idx];
-        const text =
-          typeof idea === "object" && idea !== null
-            ? (idea as Record<string, unknown>).title +
-              "\n\n" +
-              (idea as Record<string, unknown>).description
-            : String(idea);
-        await db
-          .update(nodes)
-          .set({
-            inputData: JSON.stringify(text),
-            outputData: JSON.stringify(text),
-            status: "done",
-          })
-          .where(eq(nodes.id, cn.id));
-      }
-    }
-    return { childNodes: [], childConns: [] };
-  }
-
-  const createdNodes: CreatedChildNode[] = [];
-  const createdConns: CreatedChildConnection[] = [];
-
-  for (let i = 0; i < ideas.length; i++) {
-    const idea = ideas[i];
-    const text =
-      typeof idea === "object" && idea !== null
-        ? (idea as Record<string, unknown>).title +
-          "\n\n" +
-          (idea as Record<string, unknown>).description
-        : String(idea);
-
-    const childId = `${parentId}-idea-${i}`;
-    const cfg = { _parentId: parentId, _ideaIndex: i };
-    const cfgJson = JSON.stringify(cfg);
-    const inputJson = JSON.stringify(text);
-    const outputJson = JSON.stringify(text);
-
-    await db.insert(nodes).values({
-      id: childId,
-      workflowId,
-      type: "text-input",
-      positionX: parentX + i * SPACING_X,
-      positionY: parentY + START_Y_OFFSET,
-      config: cfgJson,
-      inputData: inputJson,
-      outputData: outputJson,
-      status: "done",
-    });
-
-    const connId = `${parentId}-to-${childId}`;
-    await db.insert(connections).values({
-      id: connId,
-      workflowId,
-      sourceNodeId: parentId,
-      sourcePort: "out",
-      targetNodeId: childId,
-      targetPort: "in",
-    });
-
-    createdNodes.push({
-      id: childId,
-      type: "text-input",
-      positionX: parentX + i * SPACING_X,
-      positionY: parentY + START_Y_OFFSET,
-      config: cfgJson,
-      inputData: inputJson,
-      outputData: outputJson,
-      status: "done",
-    });
-    createdConns.push({
-      id: connId,
-      workflowId,
-      sourceNodeId: parentId,
-      sourcePort: "out",
-      targetNodeId: childId,
-      targetPort: "in",
-    });
-  }
-  return { childNodes: createdNodes, childConns: createdConns };
-}
 
 async function runMultiSlot(ctx: NodeContext): Promise<string> {
   const config = ctx.config;
@@ -186,33 +63,28 @@ export const ideaGenNode = defineNode({
   // We don't pre-check here because validation differs per slot — checked in runMultiSlot.
   requiresLLM: true,
   async execute(ctx) {
-    const hasSlots =
-      (ctx.config.ideaSlots?.length ?? 0) > 0;
+    const hasSlots = (ctx.config.ideaSlots?.length ?? 0) > 0;
 
     const result = hasSlots ? await runMultiSlot(ctx) : await runSingle(ctx);
 
-    let ideas: unknown[] = [];
-    try {
-      const parsed = JSON.parse(result);
-      if (Array.isArray(parsed)) ideas = parsed;
-    } catch {}
-
-    if (ideas.length === 0) {
-      return { output: result };
+    const ideas = parseLLMOutput(result);
+    if (!Array.isArray(ideas) || !ideas.length) {
+      throw new Error("模型没有返回有效的研究方向列表");
     }
-
-    const { childNodes, childConns } = await createIdeaChildNodes(
-      ctx.node.id,
-      ctx.node.workflowId,
-      ctx.node.positionX,
-      ctx.node.positionY,
-      ideas,
-    );
-
+    const draft = ideas.map((idea, i) => {
+      if (!idea || typeof idea.title !== "string" || typeof idea.description !== "string") {
+        throw new Error(`第 ${i + 1} 个研究方向缺少标题或描述`);
+      }
+      return {
+        key: String(i), type: "text-input", config: {},
+        x: ctx.node.positionX + i * 230,
+        y: ctx.node.positionY + 224,
+        text: idea.title + "\n\n" + idea.description,
+      };
+    });
     return {
-      output: result,
-      createdChildNodes: childNodes,
-      createdChildConnections: childConns,
+      output: JSON.stringify(ideas),
+      ...replaceGeneratedGraph(ctx, "idea", draft, []),
     };
   },
 });

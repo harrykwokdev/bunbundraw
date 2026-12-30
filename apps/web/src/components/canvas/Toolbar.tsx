@@ -1,144 +1,48 @@
+import { useState } from 'react';
+import { useEditor, useValue } from 'tldraw';
+import { ChevronLeft, Blocks } from 'lucide-react';
 import { getModulesByCategory } from '@researchflow/shared';
-import type { ModuleDefinition } from '@researchflow/shared';
+import { useWorkflowStore } from '@/store/workflow-store';
+import { ModuleIcon } from './ModuleIcon';
 
 interface ToolbarProps {
   onAddNode: (moduleType: string, shapeType: string) => void;
 }
 
-function ModuleButton({
-  mod,
-  shapeType,
-  onAdd,
-}: {
-  mod: ModuleDefinition;
-  shapeType: string;
-  onAdd: () => void;
-}) {
-  const tooltip = `${mod.label} — ${mod.description}`;
-
-  return (
-    <button
-      type="button"
-      draggable
-      onClick={onAdd}
-      aria-label={`添加${mod.label}节点`}
-      onDragStart={(e) => {
-        e.dataTransfer.setData(
-          'application/researchflow-module',
-          JSON.stringify({
-            moduleType: mod.type,
-            shapeType,
-            color: mod.color,
-          }),
-        );
-        e.dataTransfer.effectAllowed = 'copy';
-      }}
-      title={tooltip}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 9,
-        padding: '6px 10px',
-        borderRadius: 6,
-        cursor: 'grab',
-        fontSize: 12,
-        fontWeight: 500,
-        fontFamily: 'var(--rf-font-sans)',
-        color: 'var(--rf-text)',
-        userSelect: 'none',
-        backgroundColor: 'transparent',
-        border: 'none',
-        width: '100%',
-        textAlign: 'left',
-        transition: 'background-color var(--rf-duration) var(--rf-ease)',
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.backgroundColor = 'var(--rf-surface)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.backgroundColor = 'transparent';
-      }}
-    >
-      {/* Accent dot — communicates module identity without tinting the row */}
-      <span
-        style={{
-          width: 8,
-          height: 8,
-          borderRadius: '50%',
-          backgroundColor: mod.color,
-          flexShrink: 0,
-        }}
-      />
-      <span style={{ fontSize: 13, lineHeight: 1, flexShrink: 0 }}>{mod.icon}</span>
-      <span style={{ flex: 1 }}>{mod.label}</span>
-    </button>
-  );
-}
-
-function CategoryLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      style={{
-        fontSize: 10,
-        fontWeight: 600,
-        color: 'var(--rf-text-dim)',
-        letterSpacing: '0.06em',
-        textTransform: 'uppercase',
-        padding: '2px 10px 6px',
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
 export function Toolbar({ onAddNode }: ToolbarProps) {
-  const dataModules = getModulesByCategory('data');
-  const functionModules = getModulesByCategory('function');
-
+  const editor = useEditor();
+  const narrow = useValue('compact toolbar', () => editor.getViewportScreenBounds().w <= 950, [editor]);
+  const [override, setCompact] = useState<boolean | null>(null);
+  const compact = override ?? narrow;
+  const running = useWorkflowStore((s) => s.run?.status === 'running');
   return (
-    <div
-      data-toolbar
-      style={{
-        position: 'absolute',
-        top: 70,
-        left: 12,
-        zIndex: 1000,
-        backgroundColor: 'var(--rf-bg)',
-        borderRadius: 10,
-        boxShadow: 'var(--rf-shadow-md)',
-        border: '1px solid var(--rf-border)',
-        padding: '8px 4px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 1,
-        fontFamily: 'var(--rf-font-sans)',
-        minWidth: 156,
-        maxHeight: 'calc(100vh - 92px)',
-        overflowY: 'auto',
-      }}
-    >
-      <CategoryLabel>数据 · Data</CategoryLabel>
-      {dataModules.map((mod) => (
-        <ModuleButton
-          key={mod.type}
-          mod={mod}
-          shapeType="data-node"
-          onAdd={() => onAddNode(mod.type, 'data-node')}
-        />
+    <aside data-toolbar className="rf-palette" data-compact={compact} aria-label="节点库"
+      onPointerDown={(event) => event.stopPropagation()}>
+      <button className="rf-palette-head" aria-expanded={!compact} aria-label={compact ? '展开节点库' : '收起节点库'}
+        onClick={() => setCompact(!compact)} title={compact ? '展开节点库' : '收起节点库'}>
+        <Blocks size={16} /><span>节点库</span><ChevronLeft className="rf-collapse" size={14} />
+      </button>
+      {(['data', 'function'] as const).map((category) => (
+        <div className="rf-modules" key={category}>
+          <div>{category === 'data' ? '数据源' : '研究工具'}</div>
+          {getModulesByCategory(category).map((mod) => {
+            const shapeType = category === 'data' ? 'data-node' : 'function-node';
+            return (
+              <button key={mod.type} draggable={!running} disabled={running} aria-label={`添加${mod.label}节点`}
+                onClick={() => onAddNode(mod.type, shapeType)}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('application/researchflow-module', JSON.stringify({
+                    moduleType: mod.type, shapeType, color: mod.color,
+                  }));
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
+                title={`${mod.label} · ${mod.description}`}>
+                <ModuleIcon type={mod.type} /><span>{mod.label}</span>
+              </button>
+            );
+          })}
+        </div>
       ))}
-
-      <div style={{ height: 1, backgroundColor: 'var(--rf-border)', margin: '6px 8px' }} />
-
-      <CategoryLabel>功能 · Function</CategoryLabel>
-      {functionModules.map((mod) => (
-        <ModuleButton
-          key={mod.type}
-          mod={mod}
-          shapeType="function-node"
-          onAdd={() => onAddNode(mod.type, 'function-node')}
-        />
-      ))}
-    </div>
+    </aside>
   );
 }

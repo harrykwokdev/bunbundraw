@@ -1,5 +1,14 @@
-import { lazy, Suspense, useRef, useEffect } from 'react';
-import { getModule } from '@researchflow/shared';
+import { presetFor, readyModel } from '@researchflow/shared';
+import { lazy, Suspense, useEffect } from 'react';
+import { getModule, isPlanStep, type ResearchRound, type RunScope } from '@researchflow/shared';
+import { ResearchHistory } from './ResearchHistory';
+import { ArrowLeft, ScanSearch, Settings2, Sparkles } from 'lucide-react';
+import { canAskAbout } from '@/lib/canvas-agent';
+import { DEMO_MODE } from '@/lib/demo';
+import { ModuleIcon } from '../canvas/ModuleIcon';
+import { Materials } from './Materials';
+import { resolveSources } from '@/lib/evidence';
+import { PlanReview, RunControls } from './RunControls';
 import { panelContentStyle } from '@/components/canvas/shapes/shared';
 import { ScrollableContainer } from '@/components/canvas/shapes/ScrollableContainer';
 import { useWorkflowStore, type WorkflowNode } from '@/store/workflow-store';
@@ -37,7 +46,7 @@ function Section({ children, mb = 20 }: { children: React.ReactNode; mb?: number
 function useLlmConfigs() {
   return useSettingsStore(
     useShallow((s: { settings: { configs: Array<{ id: string; apiKey: string; provider: string; baseUrl: string; model: string }> } }) =>
-      s.settings.configs.filter((c: { apiKey: string }) => c.apiKey)
+      s.settings.configs.filter(readyModel)
     )
   );
 }
@@ -283,32 +292,22 @@ function IdeaGenConfigPanel({
   node: WorkflowNode;
   onUpdateConfig: (nodeId: string, config: Record<string, unknown>) => void;
 }) {
-  const llmConfigs = useLlmConfigs();
-  const initialized = useRef(false);
-
-  const existingSlots = Array.isArray(node.config.ideaSlots) && (node.config.ideaSlots as IdeaSlotData[]).length > 0
-    ? (node.config.ideaSlots as IdeaSlotData[])
-    : null;
-
-  useEffect(() => {
-    if (existingSlots || initialized.current) return;
-    initialized.current = true;
-    const defaultLlmId = llmConfigs.length > 0 ? llmConfigs[0].id : undefined;
-    onUpdateConfig(node.id, {
-      ...node.config,
-      ideaSlots: [
-        { style: '基础理论', llmConfigId: defaultLlmId },
-        { style: '应用研究', llmConfigId: defaultLlmId },
-        { style: '跨学科创新', llmConfigId: defaultLlmId },
-      ],
-    });
-  }, [existingSlots, llmConfigs, node.config, node.id, onUpdateConfig]);
-
+  const existingSlots = Array.isArray(node.config.ideaSlots) && node.config.ideaSlots.length > 0
+    ? node.config.ideaSlots as IdeaSlotData[] : null;
+  // Opening a generated node must never mutate the graph or erase its result.
   if (!existingSlots) {
     return (
-      <div style={{ marginBottom: 14, fontSize: 11, color: '#94a3b8', textAlign: 'center', padding: '10px 0' }}>
-        初始化 Idea 配置...
-      </div>
+      <Section>
+        <ModelSelector node={node} onUpdateConfig={onUpdateConfig} />
+        <button className="rf-source" onClick={() => onUpdateConfig(node.id, {
+          ...node.config,
+          ideaSlots: ['基础理论', '应用研究', '跨学科创新'].map((style) => ({
+            style, llmConfigId: node.config._llmConfigId,
+          })),
+        })}>
+          为每个研究方向单独选择模型
+        </button>
+      </Section>
     );
   }
 
@@ -336,6 +335,12 @@ function ModelSelector({
 }) {
   const llmConfigs = useLlmConfigs();
   const selectedId = (node.config._llmConfigId as string | undefined) || '';
+  const config = llmConfigs.find((c) => c.id === selectedId);
+  const live = useSettingsStore((s) => s.availableModels[selectedId]);
+  const override = typeof node.config._modelVersion === 'string' ? node.config._modelVersion : '';
+  const choices = new Set(live?.length ? live : config && presetFor(config)?.models);
+  if (config) choices.delete(config.model);
+  if (override) choices.add(override);
 
   return (
     <Section>
@@ -352,13 +357,14 @@ function ModelSelector({
             border: '1px solid rgba(245, 158, 11, 0.25)',
           }}
         >
-          请先在右下角「设置 ⚙」中添加并填好 API Key 的模型配置
+          请在设置中添加可用模型。
         </div>
       ) : (
         <select
+          aria-label="节点模型"
           value={selectedId}
           onChange={(e) =>
-            onUpdateConfig(node.id, { ...node.config, _llmConfigId: e.target.value || undefined })
+            onUpdateConfig(node.id, { ...node.config, _llmConfigId: e.target.value || undefined, _modelVersion: undefined })
           }
           style={{
             width: '100%',
@@ -385,74 +391,49 @@ function ModelSelector({
           })}
         </select>
       )}
+      {config && !!choices.size && <div className="rf-version">
+        <label>本节点模型版本
+          <select value={override} onChange={(e) => onUpdateConfig(node.id,
+            { ...node.config, _modelVersion: e.target.value || undefined })}>
+            <option value="">跟随配置 · {config.model}</option>
+            {Array.from(choices).map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+        </label>
+        <small>{live?.length ? '版本来自接口列表' : '版本来自官方示例'} · {node.type === 'planner' ? '新计划继承此选择' : '不改变其他节点'}</small>
+      </div>}
     </Section>
   );
 }
 
-// Function nodes that don't call an LLM and therefore need no model picker.
-const NON_LLM_FUNCTION_TYPES = new Set(['library-save']);
-
 interface NodeDetailProps {
+  nodes: WorkflowNode[];
+  onAsk: () => void;
+  onContinue: (round?: ResearchRound) => void;
+  onSettings: () => void;
+  onEditInputs: (ids: string[]) => void;
+  onEditSource: (data: { text: string }) => void;
+  onScope: (isolated: boolean) => void;
+  overlayOpen: boolean;
+  onFit: (ids: string[]) => void;
+  onHighlight: (ids: string[]) => void;
+  inputs: WorkflowNode[];
+  onFocusNode: (id: string) => void;
   node: WorkflowNode;
   onClose: () => void;
-  onExecute: (nodeId: string) => void;
+  onExecute: (nodeId: string, scope: RunScope) => void;
   onCancel: (nodeId: string) => void;
   onUpdateConfig: (nodeId: string, config: Record<string, unknown>) => void;
   updateNodeProps: (id: string, updates: Partial<WorkflowNode>) => void;
 }
 
-function DataPreview({ label, data, color }: { label: string; data: unknown; color?: string }) {
-  if (data === undefined || data === null) return null;
-
-  let display: string;
-  if (typeof data === 'string') {
-    display = data;
-  } else {
-    try {
-      display = JSON.stringify(data, null, 2);
-    } catch {
-      display = String(data);
-    }
-  }
-
-  if (!display) return null;
-
-  return (
-    <div style={{ marginBottom: 12 }}>
-      <div
-        style={{
-          fontSize: 10,
-          fontWeight: 600,
-          color: '#94a3b8',
-          letterSpacing: '0.5px',
-          marginBottom: 4,
-          textTransform: 'uppercase',
-        }}
-      >
-        {label}
-      </div>
-      <ScrollableContainer
-        contentStyle={{
-          margin: 0,
-          padding: '10px 12px',
-          borderRadius: 6,
-          backgroundColor: '#f8fafc',
-          border: '1px solid #e2e8f0',
-          fontSize: 11,
-          lineHeight: 1.6,
-          color: color ?? '#334155',
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-all',
-        }}
-      >
-        {display}
-      </ScrollableContainer>
-    </div>
-  );
-}
-
-export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig, updateNodeProps }: NodeDetailProps) {
+export function NodeDetail(props: NodeDetailProps) {
+  const { node, inputs, onFocusNode, onClose, onUpdateConfig, updateNodeProps, nodes,
+    onAsk, onSettings, onEditInputs, overlayOpen } = props;
+  const parent = nodes.find((n) => n.id === node.config._parentId && n.type === 'planner');
+  const previous = nodes.find(n => n.type === 'ask' && n.id === node.config._previousAnswerId);
+  const evidence = resolveSources(node, inputs, previous);
+  const versions = nodes.filter(n => n.type === 'ask' && n.config._previousAnswerId === node.id);
+  const hasPlan = node.type === 'planner' && nodes.some((n) => isPlanStep(n, node.id));
   let mod;
   try {
     mod = getModule(node.type);
@@ -460,6 +441,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
     mod = null;
   }
 
+  const running = useWorkflowStore((s) => s.run?.status === 'running');
   const statusCfg = STATUS_CONFIG[node.status] ?? STATUS_CONFIG.idle;
 
   const isDataModule = mod?.category === 'data';
@@ -472,21 +454,25 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
     node.type === 'web-fetch' ||
     node.type === 'library-search';
 
+  const reading = (node.status === 'done' || node.status === 'stale' || isBusy) && (isFunctionModule || isToolDataNode);
+  const question = node.type === 'ask' && typeof node.config.question === 'string' ? node.config.question : '';
   const handleConfigChange = (field: string, value: unknown) => {
     onUpdateConfig(node.id, { ...node.config, [field]: value });
   };
 
   useEffect(() => {
+    if (overlayOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [onClose]);
+  }, [onClose, overlayOpen]);
 
   return (
     <>
       <div
+        className="rf-detail"
         role="dialog"
         aria-modal="false"
         aria-label={`${mod?.label ?? node.type}节点详情`}
@@ -517,20 +503,13 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
           borderBottom: '1px solid var(--rf-border)',
         }}
       >
-        {/* Module accent dot */}
-        <span
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            backgroundColor: mod?.color ?? 'var(--rf-info)',
-            flexShrink: 0,
-          }}
-        />
-        <span style={{ fontSize: 15, lineHeight: 1, flexShrink: 0 }}>{mod?.icon ?? '📦'}</span>
+        <ModuleIcon type={node.type} size={19} />
         <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: 'var(--rf-text)' }}>
           {mod?.label ?? node.type}
         </span>
+        {mod?.requiresLLM && <button className="rf-quiet" title="配置模型" onClick={onSettings}>
+          <Settings2 size={14} />配置模型
+        </button>}
         <span
           style={{
             display: 'inline-flex',
@@ -573,6 +552,24 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
       </div>
 
       <ScrollableContainer contentStyle={panelContentStyle()}>
+        {!DEMO_MODE && node.type === 'ask' && !running && <ResearchHistory node={node} changed={evidence.changed}
+          onFocus={onFocusNode} onResume={props.onContinue} />}
+        {(previous || versions.length > 0 || node.config._reviewStatus === 'pending') && <nav className="rf-versions" aria-label="回答版本">
+          {previous && <button className="rf-quiet" onClick={() => onFocusNode(previous.id)}>
+            <ArrowLeft size={14} />返回原回答
+          </button>}
+          {node.config._reviewStatus === 'pending' && node.status === 'done' && <strong>新回答 · 待复核</strong>}
+          {node.config._reviewStatus !== 'pending' && previous && node.status === 'done' && <span>新回答</span>}
+          {versions.map((v, i) => <button className="rf-quiet" key={v.id} onClick={() => onFocusNode(v.id)}>
+            查看新回答{versions.length > 1 && ' ' + (i + 1)}{v.status !== 'done' && ' · ' + (STATUS_CONFIG[v.status]?.label || '未完成')} →
+          </button>)}
+        </nav>}
+        {parent && <button className="rf-quiet rf-back" onClick={() => onFocusNode(parent.id)}>
+          <ArrowLeft size={14} />返回计划 · {String(parent.config._planTitle || '研究计划')}
+        </button>}
+        {typeof node.config._label === 'string' && <h2 className="rf-title">{node.config._label}</h2>}
+        {typeof node.config._purpose === 'string' && <p className="rf-purpose">{node.config._purpose}</p>}
+        {node.status === 'stale' && <p className="rf-caution">材料或配置已变化。以下为上次输出，请重新运行后再引用。</p>}
         {mod?.description && !isFunctionModule && (
           <div
             style={{
@@ -586,7 +583,21 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
           </div>
         )}
 
-        {isFunctionModule && node.type !== 'idea-gen' && !NON_LLM_FUNCTION_TYPES.has(node.type) && (
+        {reading && question && <p className="rf-question">{question}</p>}
+        {node.type === 'text-input' && <textarea aria-label="文本材料" placeholder="粘贴原文、约束或研究笔记…" disabled={running}
+          className="rf-prompt-field" rows={12} onChange={(e) => props.onEditSource({ text: e.target.value })}
+          value={typeof node.inputData === 'string' ? node.inputData : String((node.inputData as {text?: string})?.text ?? '')} />}
+        <details className="rf-node-settings" open={!reading} hidden={isDataModule && !isToolDataNode}>
+          <summary>{node.type === 'planner' ? '研究目标与模型' : isToolDataNode ? '检索参数' : '输入与配置'}
+            {reading && <span>{[inputs.length ? inputs.length + ' 项材料' : '',
+              typeof node.config._model === 'string' && node.status === 'done' ? node.config._model : ''].filter(Boolean).join(' · ')}</span>}
+          </summary>
+        {isFunctionModule && node.type !== 'planner' && (
+          <Materials node={node} nodes={nodes} inputs={inputs} disabled={running}
+            onFocusNode={onFocusNode} onEditInputs={onEditInputs} />
+        )}
+        <fieldset disabled={running} style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }}>
+        {mod?.requiresLLM && node.type !== 'idea-gen' && (
           <ModelSelector node={node} onUpdateConfig={onUpdateConfig} />
         )}
 
@@ -597,7 +608,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
           />
         )}
 
-        {mod?.configurable && mod.configurable.length > 0 && node.type !== 'idea-gen' && (
+        {mod?.configurable && mod.configurable.length > 0 && (
           <Section>
             <SectionHeading>配置</SectionHeading>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -605,7 +616,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
                 const currentValue = node.config[opt.field] ?? opt.default ?? '';
                 return (
                   <div key={opt.field}>
-                    <label
+                    <label htmlFor={'rf-opt-' + opt.field}
                       style={{
                         display: 'block',
                         fontSize: 11,
@@ -618,6 +629,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
                     </label>
                     {opt.type === 'select' ? (
                       <select
+                        id={'rf-opt-' + opt.field}
                         value={String(currentValue)}
                         onChange={(e) => handleConfigChange(opt.field, e.target.value)}
                         style={{
@@ -640,8 +652,11 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
                           </option>
                         ))}
                       </select>
+                    ) : opt.field === 'goal' || opt.field === 'question' ? (
+                      <textarea id={'rf-opt-' + opt.field} rows={2} className="rf-prompt-field"
+                        value={String(currentValue)} onChange={(e) => handleConfigChange(opt.field, e.target.value)} />
                     ) : (
-                      <input
+                      <input id={'rf-opt-' + opt.field}
                         type={opt.type === 'number' ? 'number' : 'text'}
                         value={String(currentValue)}
                         onChange={(e) =>
@@ -674,6 +689,14 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
           </Section>
         )}
 
+        </fieldset>
+        </details>
+        {hasPlan && <PlanReview {...props} />}
+        {node.type === 'planner' && (
+          <div style={{ fontSize: 12, color: 'var(--rf-text-muted)', marginBottom: 16 }}>
+            虚线表示生成关系，实线传递材料。重新规划会替换该计划的节点与连线。
+          </div>
+        )}
         {node.errorMessage && (
           <div
             style={{
@@ -748,21 +771,22 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
           );
         })()}
 
-        {!isFunctionModule && node.type !== 'pdf-input' && <DataPreview label="输入数据" data={node.inputData} />}
-
-        {isFunctionModule &&
-          (node.status === 'done' || node.status === 'running' || node.status === 'queued') &&
+        {node.type === 'planner' && isBusy && <div className="rf-live"><i className="rf-dot rf-dot--running" /> 正在编排研究步骤…</div>}
+        {node.type !== 'planner' && (isFunctionModule || isToolDataNode) &&
+          (node.status === 'done' || node.status === 'stale' || node.status === 'running' || node.status === 'queued') &&
           (node.outputData != null || node.status !== 'done') && (
             <Suspense fallback={<div style={{ fontSize: 12, color: 'var(--rf-text-muted)' }}>加载输出…</div>}>
               <NodeOutput
                 moduleType={node.type}
                 outputData={node.outputData}
-                status={node.status}
+                sources={evidence}
+                onFocusNode={onFocusNode}
+                status={node.status === 'stale' ? 'done' : node.status}
               />
             </Suspense>
           )}
 
-        {isFunctionModule && (!node.outputData || (node.status !== 'done' && node.status !== 'running' && node.status !== 'queued')) && !node.errorMessage && (
+        {isFunctionModule && !hasPlan && !isBusy && node.status !== 'done' && node.status !== 'stale' && !node.errorMessage && (
           <div
             style={{
               padding: '28px 16px',
@@ -774,7 +798,8 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
               backgroundColor: 'var(--rf-surface)',
             }}
           >
-            点击下方「运行」按钮执行分析
+            {DEMO_MODE ? '可在这里编辑节点。运行 Agent 请使用本地版。' :
+              node.type === 'planner' ? '填写研究目标，生成可编辑的工作流' : inputs.length ? '确认执行范围后，点击下方「运行」' : '请先添加输入材料'}
           </div>
         )}
       </ScrollableContainer>
@@ -786,7 +811,14 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
           flexShrink: 0,
         }}
       >
-        {isDataModule && !isToolDataNode ? (
+        {!running && node.type !== 'planner' && canAskAbout(node) && <div className="rf-row">
+          <button className="rf-follow" onClick={onAsk}>
+            <Sparkles size={15} />{node.type === 'ask' ? '基于回答继续追问' : '基于此节点提问'}
+          </button>
+          {!DEMO_MODE && node.type === 'ask' && !evidence.changed && <button className="rf-follow" onClick={() => props.onContinue()}
+            title="只读检查现有依据，预览如何补充研究"><ScanSearch size={15} />继续研究</button>}
+        </div>}
+        {DEMO_MODE && node.type === 'pdf-input' ? <p className="rf-caption">上传论文请使用本地版。</p> : node.type === 'pdf-input' ? (
           <label
             style={{
               display: 'flex',
@@ -813,7 +845,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
               type="file"
               accept=".pdf,application/pdf"
               style={{ display: 'none' }}
-              disabled={isBusy}
+              disabled={isBusy || running}
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
@@ -831,9 +863,10 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
                     throw new Error(errBody.error || 'Upload failed');
                   }
                   const data = await res.json();
+                  onUpdateConfig(node.id, node.config);
                   updateNodeProps(node.id, {
                     inputData: { fileName: file.name, fileId: data.id, filePath: data.filePath, textPreview: data.textPreview },
-                    status: 'done',
+                    status: 'done', outputData: '', errorMessage: '',
                   });
                 } catch (err) {
                   updateNodeProps(node.id, {
@@ -845,44 +878,7 @@ export function NodeDetail({ node, onClose, onExecute, onCancel, onUpdateConfig,
             />
           </label>
         ) : (
-          <button
-            onClick={() => (isBusy ? onCancel(node.id) : onExecute(node.id))}
-            style={{
-              width: '100%',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              padding: '10px 16px',
-              borderRadius: 8,
-              backgroundColor: isBusy ? 'var(--rf-error-bg)' : (mod?.color ?? 'var(--rf-info)'),
-              color: isBusy ? 'var(--rf-error)' : '#ffffff',
-              border: isBusy ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid transparent',
-              fontSize: 13,
-              fontWeight: 500,
-              cursor: 'pointer',
-              fontFamily: 'inherit',
-              transition: 'opacity var(--rf-duration) var(--rf-ease)',
-            }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.opacity = '0.92'; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.opacity = '1'; }}
-          >
-            {isBusy ? (
-              <>
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
-                  <rect x="1" y="1" width="8" height="8" rx="1.5" />
-                </svg>
-                取消运行
-              </>
-            ) : (
-              <>
-                <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor" aria-hidden="true">
-                  <path d="M2 1.5 L9 5.5 L2 9.5 Z" />
-                </svg>
-                运行
-              </>
-            )}
-          </button>
+          <RunControls {...props} />
         )}
       </div>
     </div>

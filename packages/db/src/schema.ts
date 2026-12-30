@@ -15,9 +15,36 @@ export const workflows = sqliteTable(
     createdAt: integer("created_at"),
     updatedAt: integer("updated_at"),
     canvasState: text("canvas_state"),
+    revision: integer("revision").notNull().default(0),
   },
   (table) => [index("workflows_updated_at_idx").on(table.updatedAt)],
 );
+
+export const researchProposals = sqliteTable(
+  "research_proposals",
+  {
+    id: text("id").primaryKey(),
+    workflowId: text("workflow_id").notNull().references(() => workflows.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["pending", "used", "declined", "expired"] }).notNull(),
+    manifest: text("manifest").notNull(),
+    createdAt: integer("created_at").notNull(),
+    consumedAt: integer("consumed_at"),
+    runId: text("run_id"),
+  },
+  table => [index("research_proposals_workflow_idx").on(table.workflowId)],
+);
+
+// One bounded journal per diagnosis, never streamed output or credentials.
+export const researchRounds = sqliteTable("research_rounds", {
+  id: text("id").primaryKey(),
+  workflowId: text("workflow_id").notNull().references(() => workflows.id, { onDelete: "cascade" }),
+  originalId: text("original_id").notNull(),
+  answerId: text("answer_id"),
+  createdAt: integer("created_at").notNull(),
+  endedAt: integer("ended_at"),
+  state: text("state", { enum: ["diagnosing", "waiting", "running", "closed"] }).notNull(),
+  journal: text("journal").notNull(),
+}, table => [index("research_rounds_workflow_idx").on(table.workflowId, table.originalId, table.createdAt)]);
 
 export const nodes = sqliteTable(
   "nodes",
