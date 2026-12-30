@@ -1,3 +1,4 @@
+import { isGenerationLink, legacyPlanOwners, type NodeRecord } from "@researchflow/shared";
 import type { WorkflowConnection } from "@/store/workflow-store";
 
 export interface WorkflowSummary {
@@ -9,8 +10,10 @@ export interface WorkflowSummary {
 
 export interface WorkflowBundle {
   id: string;
+  revision: number;
   name: string;
   snapshot: unknown | null;
+  nodes?: NodeRecord[];
   connections: WorkflowConnection[];
 }
 
@@ -42,14 +45,24 @@ export async function listWorkflows(): Promise<WorkflowSummary[]> {
   return Array.isArray(body) ? body : [];
 }
 
-export async function loadWorkflow(id: string): Promise<WorkflowBundle> {
-  const [workflowResponse, connectionsResponse] = await Promise.all([
-    fetch(`/api/workflows/${id}`),
-    fetch(`/api/connections?workflowId=${encodeURIComponent(id)}`),
-  ]);
-  const workflow = await readJson(workflowResponse, "加载工作流失败");
-  const rawConnections = await readJson(connectionsResponse, "加载工作流连线失败");
+export async function loadGraph(id: string, expectedRevision?: number) {
+  const response = await fetch(`/api/workflows/${encodeURIComponent(id)}/graph`);
+  const { workflow, nodes, connections }: {
+    workflow: { id: string; name: string; revision: number; canvasState: string | null };
+    nodes: NodeRecord[]; connections: WorkflowConnection[];
+  } = await readJson(response, "加载画布失败");
+  if (!Array.isArray(nodes) || !Array.isArray(connections)) throw new Error("工作流数据不完整");
+  if (expectedRevision !== undefined && workflow.revision !== expectedRevision) throw new Error("分支版本已改变");
+  const owners = legacyPlanOwners(nodes, connections);
+  for (const node of nodes) {
+    const owner = owners.get(node.id);
+    if (owner) node.config = JSON.stringify({ ...owner, ...JSON.parse(node.config || "{}") });
+  }
+  return { workflow, nodes, connections: connections.filter((edge) => !isGenerationLink(edge)) };
+}
 
+export async function loadWorkflow(id: string): Promise<WorkflowBundle> {
+  const { workflow, ...graph } = await loadGraph(id);
   let snapshot: unknown | null = null;
   if (workflow.canvasState) {
     try {
@@ -62,22 +75,7 @@ export async function loadWorkflow(id: string): Promise<WorkflowBundle> {
     }
   }
 
-  const connections: WorkflowConnection[] = Array.isArray(rawConnections)
-    ? rawConnections.map((connection: Record<string, unknown>) => ({
-        id: connection.id as string,
-        sourceNodeId: connection.sourceNodeId as string,
-        sourcePort: connection.sourcePort as string,
-        targetNodeId: connection.targetNodeId as string,
-        targetPort: connection.targetPort as string,
-      }))
-    : [];
-
-  return {
-    id: workflow.id,
-    name: workflow.name || "未命名工作流",
-    snapshot,
-    connections,
-  };
+  return { id: workflow.id, revision: workflow.revision, name: workflow.name || "未命名工作流", snapshot, ...graph };
 }
 
 export async function createWorkflow(name = "新建工作流"): Promise<WorkflowBundle> {
@@ -89,6 +87,7 @@ export async function createWorkflow(name = "新建工作流"): Promise<Workflow
   const workflow = await readJson(response, "创建工作流失败");
   return {
     id: workflow.id,
+    revision: workflow.revision,
     name: workflow.name || name,
     snapshot: null,
     connections: [],

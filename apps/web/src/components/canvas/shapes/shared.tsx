@@ -15,6 +15,7 @@ export const STATUS_CONFIG: Record<
   uploading: { label: '上传中', color: 'var(--rf-warning)',    bg: 'var(--rf-warning-bg)', dotClass: 'rf-dot rf-dot--uploading' },
   queued:    { label: '排队中', color: 'var(--rf-warning)',    bg: 'var(--rf-warning-bg)', dotClass: 'rf-dot rf-dot--queued' },
   running:   { label: '运行中', color: 'var(--rf-info)',       bg: 'var(--rf-info-bg)',    dotClass: 'rf-dot rf-dot--running' },
+  stale:     { label: '待更新', color: '#a16207', bg: 'var(--rf-warning-bg)', dotClass: 'rf-dot rf-dot--queued' },
   done:      { label: '完成',   color: 'var(--rf-success)',    bg: 'var(--rf-success-bg)', dotClass: 'rf-dot rf-dot--done' },
   error:     { label: '错误',   color: 'var(--rf-error)',      bg: 'var(--rf-error-bg)',   dotClass: 'rf-dot rf-dot--error' },
   cancelled: { label: '已取消', color: 'var(--rf-text-muted)', bg: 'var(--rf-surface-2)',  dotClass: 'rf-dot rf-dot--cancelled' },

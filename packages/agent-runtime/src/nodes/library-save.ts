@@ -55,7 +55,7 @@ export const librarySaveNode = defineNode({
 });
 
 function deriveTitle(content: string): string {
-  const h1 = content.match(/^#\s+(.+)$/m);
+  const h1 = content.match(/^#{1,6}[ \t]+(.+)$/m);
   if (h1) return h1[1].trim().slice(0, 120);
   const firstLine = content.split(/\n/).map((l) => l.trim()).find((l) => l.length > 0);
   return (firstLine ?? "Untitled").slice(0, 120);

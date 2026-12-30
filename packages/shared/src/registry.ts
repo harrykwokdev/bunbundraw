@@ -1,8 +1,9 @@
-import { ModuleDefinition } from './types';
+import type { ModuleDefinition, PortDataType } from './types';
 
 const MODULES: Record<string, ModuleDefinition> = {
   'pdf-input': {
     type: 'pdf-input',
+    requiresLLM: false,
     label: 'PDF 论文',
     icon: '📄',
     category: 'data',
@@ -15,6 +16,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   'text-input': {
     type: 'text-input',
+    requiresLLM: false,
+    plannerHint: '提供用户给定的原文。config: { text: string }，禁止编造资料',
     label: '文本',
     icon: '📝',
     category: 'data',
@@ -27,17 +30,19 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   'arxiv-search': {
     type: 'arxiv-search',
+    requiresLLM: false,
+    plannerHint: '按英文关键词或明确编号检索 arXiv 论文摘要。已知多个 arXiv 编号时合并在一个节点，query 为逗号分隔的编号。config: { query: string, maxResults?: number (1–50), sortBy?: "relevance"|"submittedDate"|"lastUpdatedDate" }',
     label: 'arXiv 检索',
     icon: '🔬',
     category: 'data',
     color: '#14b8a6',
-    description: '按关键词检索 arXiv 论文',
+    description: '输入英文关键词或以逗号分隔的 arXiv 编号，返回论文摘要',
     inputs: [],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
     acceptedInputTypes: [],
     outputType: 'text',
     configurable: [
-      { field: 'query', label: '检索关键词', type: 'text', default: '' },
+      { field: 'query', label: '关键词或 arXiv 编号', type: 'text', default: '' },
       { field: 'maxResults', label: '返回数量 (1–50)', type: 'number', default: 10 },
       {
         field: 'sortBy',
@@ -54,6 +59,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   'web-fetch': {
     type: 'web-fetch',
+    requiresLLM: false,
+    plannerHint: '抓取用户提供的网页。config: { url: string (http/https), maxChars?: number }',
     label: '网页抓取',
     icon: '🌐',
     category: 'data',
@@ -70,6 +77,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   analyze: {
     type: 'analyze',
+    requiresLLM: true,
+    plannerHint: '深入解读单篇材料。输入：文本',
     label: '分析',
     icon: '🔍',
     category: 'function',
@@ -82,6 +91,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   summarize: {
     type: 'summarize',
+    requiresLLM: true,
+    plannerHint: '综述多篇材料。输入：文本或检索结果',
     label: '总结',
     icon: '📋',
     category: 'function',
@@ -94,6 +105,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   'idea-gen': {
     type: 'idea-gen',
+    requiresLLM: true,
+    plannerHint: '提出研究方向。输入：文本或 idea。config: { focus?: string }',
     label: '生成 Idea',
     icon: '💡',
     category: 'function',
@@ -103,9 +116,14 @@ const MODULES: Record<string, ModuleDefinition> = {
     outputs: [{ name: 'out', dataType: 'ideas', direction: 'output' }],
     acceptedInputTypes: ['file', 'text', 'ideas'],
     outputType: 'ideas',
+    configurable: [
+      { field: 'focus', label: '研究重点（可选）', type: 'text', default: '' },
+    ],
   },
   evaluate: {
     type: 'evaluate',
+    requiresLLM: true,
+    plannerHint: '评估研究方向。输入：idea-gen',
     label: '评估',
     icon: '📊',
     category: 'function',
@@ -118,18 +136,22 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   decide: {
     type: 'decide',
+    requiresLLM: true,
+    plannerHint: '最终推荐。输入：evaluate。仅可接回答节点进行追问',
     label: '决策',
     icon: '✅',
     category: 'function',
     color: '#ec4899',
     description: '汇总输出最终结论',
     inputs: [{ name: 'in', dataType: 'eval', direction: 'input' }],
-    outputs: [],
+    outputs: [{ name: 'out', dataType: 'decision', direction: 'output' }],
     acceptedInputTypes: ['text', 'ideas', 'eval'],
-    outputType: null,
+    outputType: 'decision',
   },
   'library-search': {
     type: 'library-search',
+    requiresLLM: false,
+    plannerHint: '检索文献库。config: { query: string, topK?: number (1–50) }',
     label: '文献库检索',
     icon: '📚',
     category: 'data',
@@ -146,6 +168,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   'library-save': {
     type: 'library-save',
+    requiresLLM: false,
+    plannerHint: '根据用户要求保存上游结果到文献库。config: { prefix?: string }',
     label: '存入文献库',
     icon: '💾',
     category: 'function',
@@ -161,6 +185,7 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   planner: {
     type: 'planner',
+    requiresLLM: true,
     label: '规划器',
     icon: '🧭',
     category: 'function',
@@ -176,6 +201,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   critic: {
     type: 'critic',
+    requiresLLM: true,
+    plannerHint: '评审上游内容。config: { rubric?: string }',
     label: '评审',
     icon: '🧐',
     category: 'function',
@@ -191,6 +218,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   refine: {
     type: 'refine',
+    requiresLLM: true,
+    plannerHint: '评审并改写上游初稿。config: { instruction?: string, maxIterations?: number (1–5), threshold?: number (0–10) }',
     label: '迭代优化',
     icon: '🔁',
     category: 'function',
@@ -208,6 +237,8 @@ const MODULES: Record<string, ModuleDefinition> = {
   },
   ask: {
     type: 'ask',
+    requiresLLM: true,
+    plannerHint: '针对材料回答问题。config: { question?: string }',
     label: '回答',
     icon: '💬',
     category: 'function',
@@ -215,7 +246,7 @@ const MODULES: Record<string, ModuleDefinition> = {
     description: '基于输入内容回答问题',
     inputs: [{ name: 'in', dataType: 'text', direction: 'input' }],
     outputs: [{ name: 'out', dataType: 'text', direction: 'output' }],
-    acceptedInputTypes: ['file', 'text', 'ideas', 'eval'],
+    acceptedInputTypes: ['file', 'text', 'ideas', 'eval', 'decision'],
     outputType: 'text',
     configurable: [
       { field: 'question', label: '问题（可选）', type: 'text', default: '' },
@@ -225,7 +256,7 @@ const MODULES: Record<string, ModuleDefinition> = {
 
 export function getModule(type: string): ModuleDefinition {
   const mod = MODULES[type];
-  if (!mod) throw new Error(`Unknown module type: ${type}`);
+  if (!Object.hasOwn(MODULES, type)) throw new Error(`Unknown module type: ${type}`);
   return mod;
 }
 
@@ -235,4 +266,16 @@ export function getAllModules(): ModuleDefinition[] {
 
 export function getModulesByCategory(category: 'data' | 'function'): ModuleDefinition[] {
   return Object.values(MODULES).filter((m) => m.category === category);
+}
+
+export function getPlanningModules(): ModuleDefinition[] {
+  return getAllModules().filter((mod) => mod.plannerHint);
+}
+
+export const COMPATIBILITY_MATRIX: Record<string, PortDataType[]> = Object.fromEntries(
+  getAllModules().map((mod) => [mod.type, mod.acceptedInputTypes]),
+);
+
+export function canConnect(output: PortDataType, target: string): boolean {
+  return Object.hasOwn(MODULES, target) && MODULES[target].acceptedInputTypes.includes(output);
 }

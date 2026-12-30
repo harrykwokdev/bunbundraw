@@ -1,3 +1,4 @@
+import { ModuleIcon } from '../ModuleIcon';
 import {
   BaseBoxShapeUtil,
   HTMLContainer,
@@ -13,6 +14,18 @@ import { STATUS_CONFIG, getNodeColors, hexToLightTint, nodeContentStyle } from '
 import { useWorkflowStore } from '@/store/workflow-store';
 import { ScrollableContainer } from './ScrollableContainer';
 import { invalidateDownstreamNodes } from '../graph-state';
+
+// The side panel retains the full document and citations. Keep the card
+// scannable even when the first match includes a long source ID or abstract.
+function toolPreview(type: string, output: string) {
+  if (!output.startsWith('# ')) return output;
+  const lines = output.split('\n').filter(Boolean);
+  const title = lines[0].slice(2);
+  if (type === 'web-fetch') return [title, ...lines.slice(2, 5)].join('\n');
+  const matches = lines.filter((line) => /^## \d+\. /.test(line)).slice(0, 3)
+    .map((line) => line.slice(3).replace(/ · #{1,6} /g, ' · '));
+  return [title, lines[1], ...matches].filter(Boolean).join('\n');
+}
 
 export type DataNodeShape = TLBaseShape<
   'data-node',
@@ -97,7 +110,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
     const { w, h, moduleType, status, inputData, outputData, errorMessage } = shape.props;
     let parsedInput: Record<string, unknown> | string = '';
     try { parsedInput = inputData ? JSON.parse(inputData) : ''; } catch {}
-    let parsedOutput: Record<string, unknown> | string = '';
+    let parsedOutput: Record<string, unknown> | string = outputData;
     try { parsedOutput = outputData ? JSON.parse(outputData) : ''; } catch {}
     const editor = this.editor;
     const colors = getNodeColors(moduleType);
@@ -120,12 +133,12 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
       previewText = inputData || outputData || '';
     }
 
-    let moduleIcon = colors.icon;
     let moduleLabel = colors.label;
     try {
       const mod = getModule(moduleType);
-      moduleIcon = mod.icon;
       moduleLabel = mod.label;
+      const cfg = JSON.parse(shape.props.config || '{}');
+      if (typeof cfg?._label === 'string') moduleLabel = cfg._label;
     } catch {}
 
     const isTextInput = moduleType === 'text-input';
@@ -138,6 +151,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
       moduleType === 'library-search';
     let toolConfigSummary = '';
     if (isToolDataNode) {
+      if (previewText) previewText = toolPreview(moduleType, previewText);
       try {
         const cfg = shape.props.config ? JSON.parse(shape.props.config) : {};
         if (moduleType === 'arxiv-search') {
@@ -185,7 +199,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
 
     const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      if (!file) return;
+      if (!file || useWorkflowStore.getState().run?.status === 'running') return;
       editor.updateShape({ id: shape.id, type: 'data-node', props: { status: 'uploading' } });
       try {
         const formData = new FormData();
@@ -213,7 +227,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
               filePath: data.filePath,
               textPreview: data.textPreview,
             }),
-            status: 'done',
+            status: 'done', errorMessage: '', outputData: '',
           },
         });
         invalidateDownstreamNodes(editor, shape.id);
@@ -236,7 +250,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
     );
 
     const isError = status === 'error';
-    const isRunning = status === 'uploading';
+    const isRunning = status === 'uploading' || status === 'running' || status === 'queued';
 
     return (
       <HTMLContainer>
@@ -293,7 +307,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                 flexShrink: 0,
               }}
             >
-              {moduleIcon}
+              <ModuleIcon type={moduleType} size={15} />
             </span>
             <span
               style={{
@@ -308,6 +322,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
             >
               {moduleLabel}
             </span>
+            {status !== 'idle' && <span style={{ color: statusCfg.color, fontSize: 10 }}>{statusCfg.label}</span>}
             <span className={statusCfg.dotClass} title={statusCfg.label} />
           </div>
 
@@ -317,6 +332,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                 value={savedText}
                 placeholder="在此输入文本..."
                 onChange={(e) => {
+                  if (useWorkflowStore.getState().run?.status === 'running') return;
                   editor.updateShape({
                     id: shape.id,
                     type: 'data-node',
@@ -362,7 +378,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
               >
                 <button
                   onClick={() => {
-                    if (!savedText.trim()) return;
+                    if (!savedText.trim() || useWorkflowStore.getState().run?.status === 'running') return;
                     editor.updateShape({
                       id: shape.id,
                       type: 'data-node',
@@ -434,7 +450,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                 ) : isToolDataNode && !previewText ? (
                   <div style={{ color: '#475569', wordBreak: 'break-all' }}>{toolConfigSummary}</div>
                 ) : previewText ? (
-                  <div style={{ wordBreak: 'break-all' }}>{previewText}</div>
+                  <div style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{previewText}</div>
                 ) : (
                   <div style={{ color: '#94a3b8', fontStyle: 'italic' }}>{emptyHint}</div>
                 )}

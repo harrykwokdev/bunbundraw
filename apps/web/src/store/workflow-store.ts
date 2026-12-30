@@ -1,3 +1,4 @@
+import type { NodeStatus, NodeRecord, RunStatus, RunScope } from "@researchflow/shared";
 import { create } from "zustand";
 
 export interface WorkflowNode {
@@ -7,7 +8,7 @@ export interface WorkflowNode {
   y: number;
   w: number;
   h: number;
-  status: "idle" | "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
+  status: NodeStatus;
   inputData: unknown;
   outputData: unknown;
   config: Record<string, unknown>;
@@ -22,10 +23,28 @@ export interface WorkflowConnection {
   targetPort: string;
 }
 
+export interface RunNotice {
+  declinedBeforeStart?: boolean;
+  scope?: RunScope;
+  generatedPlan?: boolean;
+  startId?: string;
+  activeId?: string;
+  activeLabel?: string;
+  status: RunStatus | "running";
+  total: number;
+  completed: number;
+  cached: number;
+  failed: number;
+  blocked: number;
+  message?: string;
+  focusId?: string;
+}
+
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 export interface PendingWorkflowSnapshot {
   workflowId: string;
+  nodes?: NodeRecord[];
   snapshot: unknown | null;
 }
 
@@ -34,7 +53,10 @@ export type ConnectingState =
   | { active: true; sourceNodeId: string; sourceModuleType: string; sourcePort: string; mouseX: number; mouseY: number };
 
 interface WorkflowState {
+  run: RunNotice | null;
+  setRun: (run: RunNotice | null) => void;
   workflowId: string | null;
+  revision: number;
   workflowName: string;
   connections: WorkflowConnection[];
   connecting: ConnectingState;
@@ -43,8 +65,10 @@ interface WorkflowState {
   saveError: string | null;
   activateWorkflow: (input: {
     id: string;
+    revision?: number;
     name: string;
     snapshot: unknown | null;
+    nodes?: NodeRecord[];
     connections: WorkflowConnection[];
   }) => void;
   clearWorkflow: () => void;
@@ -60,7 +84,10 @@ interface WorkflowState {
 }
 
 export const useWorkflowStore = create<WorkflowState>((set) => ({
+  run: null,
+  setRun: (run) => set({ run }),
   workflowId: null,
+  revision: 0,
   workflowName: "",
   connections: [],
   connecting: { active: false },
@@ -72,20 +99,24 @@ export const useWorkflowStore = create<WorkflowState>((set) => ({
 
   setWorkflowId: (id) => set({ workflowId: id }),
 
-  activateWorkflow: ({ id, name, snapshot, connections }) =>
+  activateWorkflow: ({ id, revision = 0, name, snapshot, nodes, connections }) =>
     set({
+      run: null,
       workflowId: id,
+      revision,
       workflowName: name,
       connections,
       connecting: { active: false },
-      pendingSnapshot: { workflowId: id, snapshot },
+      pendingSnapshot: { workflowId: id, snapshot, nodes },
       saveStatus: "idle",
       saveError: null,
     }),
 
   clearWorkflow: () =>
     set({
+      run: null,
       workflowId: null,
+      revision: 0,
       workflowName: "",
       connections: [],
       connecting: { active: false },

@@ -8,9 +8,8 @@ node_modules/
 *.tsbuildinfo
 
 # Local runtime state
-/data/
-/uploads/
-/drizzle/
+**/data/
+**/uploads/
 
 # Git + CI
 .git/
@@ -30,6 +29,7 @@ node_modules/
 .superpowers/
 
 # Docs (not needed at runtime)
+docs/
 README.md
 AGENTS.md
 CLAUDE.md

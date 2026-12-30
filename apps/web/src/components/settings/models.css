@@ -1,0 +1,20 @@
+.rf-model-settings, .rf-config-form { display: grid; gap: 12px; color: var(--rf-text); font: 13px/1.5 var(--rf-font-sans); }
+.rf-model-settings { grid-template-columns: minmax(0, 1fr); }
+.rf-model-settings :is(button,a), .rf-default-model { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex-shrink: 0; color: #5544bd; font-size: 12px; padding: 6px; border-radius: 6px; }
+.rf-model-settings button { border: 0; background: transparent; cursor: pointer; }
+.rf-model-settings button:disabled { opacity: .5; cursor: not-allowed; }
+.rf-model-settings button:enabled:hover, .rf-model-settings button[aria-pressed=true], .rf-default-model { background: #efecff; }
+.rf-model-settings small { display: block; color: var(--rf-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.rf-model-settings :is(select,input) { width: 100%; min-width: 0; box-sizing: border-box; background: var(--rf-bg); color: var(--rf-text); padding: 8px; border: 1px solid var(--rf-border); border-radius: 7px; font-size: 13px; }
+.rf-model-settings :is(select,input,button):focus-visible { outline: 2px solid #7566df; outline-offset: 2px; }
+.rf-config { border: 1px solid var(--rf-border); border-radius: 10px; padding: 8px; }
+.rf-model-settings .rf-config-heading { text-align: left; flex: 1; min-width: 0; color: var(--rf-text); justify-content: start; }
+.rf-config-heading span { min-width: 0; }
+.rf-config-form { padding: 12px 6px 6px; margin-top: 6px; border-top: 1px solid var(--rf-border); grid-template-columns: minmax(0,1fr); }
+.rf-config-form label { display: grid; gap: 4px; flex: 1; min-width: 0; color: var(--rf-text-muted); font-size: 12px; }
+.rf-config-form .rf-row { align-items: end; }
+.rf-model-settings .rf-preset button, .rf-model-settings .rf-test-model { background: #5643cb; color: white; padding: 9px 12px; }
+.rf-model-settings .rf-preset button:enabled:hover, .rf-model-settings .rf-test-model:enabled:hover { background: #4834b2; }
+.rf-suggestions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.rf-suggestions button { border: 1px solid var(--rf-border); font-size: 11px; padding: 3px 6px; }
+.rf-config .rf-caution { overflow-wrap: anywhere; }

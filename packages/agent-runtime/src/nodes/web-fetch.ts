@@ -20,6 +20,7 @@ export const webFetchNode = defineNode({
   type: "web-fetch",
   category: "data",
   requiresLLM: false,
+  reuseOutput: true,
   async execute({ config, signal }) {
     const url = String(config.url ?? "").trim();
     if (!url) throw new Error("请在配置中填写 URL");

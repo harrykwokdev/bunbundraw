@@ -1,4 +1,6 @@
 import Markdown from 'react-markdown';
+import { EvidencePanel, CitationMarkdown } from './EvidencePanel';
+import type { Sources } from '@/lib/evidence';
 import remarkGfm from 'remark-gfm';
 import {
   parseLLMOutput,
@@ -26,10 +28,10 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
   );
 }
 
-function MarkdownContent({ content }: { content: string }) {
+function MarkdownContent({ content, textOnly }: { content: string; textOnly?: boolean }) {
   return (
     <div className="rf-md">
-      <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
+      <Markdown remarkPlugins={[remarkGfm]} disallowedElements={textOnly ? ['img'] : undefined}>{content}</Markdown>
     </div>
   );
 }
@@ -69,19 +71,27 @@ interface NodeOutputProps {
   moduleType: string;
   outputData: unknown;
   status: 'queued' | 'running' | 'done';
+  sources: Sources;
+  onFocusNode: (id: string) => void;
 }
 
-function CompletedOutput({ moduleType, outputData }: NodeOutputProps) {
-  if (moduleType === 'ask') {
+function CompletedOutput(props: NodeOutputProps) {
+  const { moduleType, outputData } = props;
+  const headings: Record<string, string> = {
+    'library-search': '检索结果', 'arxiv-search': '检索结果', 'web-fetch': '网页内容',
+    planner: '研究计划', 'library-save': '运行结果', refine: '运行结果',
+  };
+  if (headings[moduleType]) {
     return (
       <div>
-        <SectionHeading>回答结果</SectionHeading>
-        <div style={{ padding: '12px 14px', backgroundColor: 'var(--rf-surface)', border: '1px solid var(--rf-border)', borderRadius: 8 }}>
-          <MarkdownContent content={getAskAnswer(outputData)} />
-        </div>
+        <SectionHeading>{headings[moduleType]}</SectionHeading>
+        <MarkdownContent content={String(outputData ?? '')} textOnly />
       </div>
     );
   }
+  if (moduleType === 'ask') return <div className="rf-md rf-answer">
+    <CitationMarkdown>{getAskAnswer(outputData)}</CitationMarkdown>
+  </div>;
 
   const raw = typeof outputData === 'string' ? outputData : JSON.stringify(outputData);
   const parsed = parseLLMOutput(raw);
@@ -106,7 +116,9 @@ function CompletedOutput({ moduleType, outputData }: NodeOutputProps) {
 
 export function NodeOutput(props: NodeOutputProps) {
   const { outputData, status } = props;
-  if (status === 'done') return <CompletedOutput {...props} />;
+  if (status === 'done') return <EvidencePanel sources={props.sources} onFocusNode={props.onFocusNode}>
+    <CompletedOutput {...props} />
+  </EvidencePanel>;
 
   return (
     <div style={{ marginBottom: 20 }}>
@@ -118,7 +130,7 @@ export function NodeOutput(props: NodeOutputProps) {
       </SectionHeading>
       {outputData != null ? (
         <div style={{ maxHeight: 320, overflow: 'auto', padding: '12px 14px', borderRadius: 8, backgroundColor: 'var(--rf-surface)', border: '1px solid var(--rf-border)' }}>
-          {typeof outputData === 'string' ? <MarkdownContent content={outputData} /> : <RawOutput outputData={outputData} />}
+          {typeof outputData === 'string' ? <MarkdownContent content={outputData} textOnly /> : <RawOutput outputData={outputData} />}
         </div>
       ) : (
         <div style={{ fontSize: 12, color: 'var(--rf-text-muted)' }}>等待模型响应…</div>

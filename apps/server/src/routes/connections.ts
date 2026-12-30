@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { and, eq, or } from "drizzle-orm";
 import { getDb, connections, nodes } from "@researchflow/db";
+import { workflowIsRunning } from "@researchflow/agent-runtime";
 import {
   createConnectionSchema,
   deleteConnectionSchema,
@@ -81,8 +82,9 @@ connectionsRouter.post("/", async (c) => {
       .from(connections)
       .where(orConnectionIdentity(data));
     if (existing.length > 0) return c.json(existing[0]);
+    if (workflowIsRunning(data.workflowId)) return c.json({ error: "工作流运行中，请稍后再编辑" }, 409);
 
-    const [created] = await db
+    const created = db
       .insert(connections)
       .values({
         id: data.id,
@@ -92,7 +94,7 @@ connectionsRouter.post("/", async (c) => {
         targetNodeId: data.targetNodeId,
         targetPort: data.targetPort,
       })
-      .returning();
+      .returning().get();
 
     return c.json(created, 201);
   } catch (err) {
@@ -127,12 +129,15 @@ connectionsRouter.delete("/", async (c) => {
     const parsed = await parseJsonBody(c, deleteConnectionSchema);
     if (!parsed.ok) return parsed.response;
     const data = parsed.data;
+    const owner = data.id ? db.select({ id: connections.workflowId }).from(connections)
+      .where(eq(connections.id, data.id)).get()?.id : data.workflowId;
+    if (owner && workflowIsRunning(owner)) return c.json({ error: "工作流运行中，请稍后再编辑" }, 409);
     if (data.id) {
-      await db.delete(connections).where(eq(connections.id, data.id));
+      db.delete(connections).where(eq(connections.id, data.id)).run();
     } else if (data.workflowId) {
-      await db
+      db
         .delete(connections)
-        .where(eq(connections.workflowId, data.workflowId));
+        .where(eq(connections.workflowId, data.workflowId)).run();
     }
     return c.json({ success: true });
   } catch {

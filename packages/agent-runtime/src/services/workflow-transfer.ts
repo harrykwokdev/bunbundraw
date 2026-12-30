@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { connections, getDb, nodes, workflows } from "@researchflow/db";
-import type { ImportWorkflowInput } from "@researchflow/shared";
+import { isGenerationLink, legacyPlanOwners, type ImportWorkflowInput } from "@researchflow/shared";
 
 function parseStoredJson(value: string | null): unknown {
   if (value === null) return undefined;
@@ -71,10 +71,11 @@ export async function importWorkflow(input: ImportWorkflowInput) {
   const db = await getDb();
   const workflowId = crypto.randomUUID();
   const now = Date.now();
-  const nodeIds = input.nodes.map(() => crypto.randomUUID());
+  const nodeIds = input.nodes.map(() => `shape:${crypto.randomUUID()}`);
   const idMap = new Map(
     input.nodes.map((node, index) => [node.id, nodeIds[index]]),
   );
+  const owners = legacyPlanOwners(input.nodes, input.connections);
   const remappedCanvasState =
     input.workflow.canvasState === undefined
       ? undefined
@@ -96,6 +97,19 @@ export async function importWorkflow(input: ImportWorkflowInput) {
       .run();
 
     input.nodes.forEach((node, index) => {
+      const config: Record<string, unknown> = {
+        ...owners.get(node.id),
+        ...(node.config && typeof node.config === "object" ? node.config : {}),
+      };
+      if (typeof config._parentId === "string") {
+        config._parentId = idMap.get(config._parentId);
+      }
+      if (typeof config._previousAnswerId === "string") {
+        config._previousAnswerId = idMap.get(config._previousAnswerId);
+      }
+      if (Array.isArray(config._sourceIds)) {
+        config._sourceIds = config._sourceIds.map((id) => idMap.get(id) ?? null);
+      }
       transaction
         .insert(nodes)
         .values({
@@ -104,7 +118,7 @@ export async function importWorkflow(input: ImportWorkflowInput) {
           type: node.type,
           positionX: node.positionX,
           positionY: node.positionY,
-          config: node.config === undefined ? null : JSON.stringify(node.config),
+          config: JSON.stringify(config),
           inputData:
             node.inputData === undefined ? null : JSON.stringify(node.inputData),
           outputData:
@@ -120,6 +134,7 @@ export async function importWorkflow(input: ImportWorkflowInput) {
     });
 
     for (const connection of input.connections) {
+      if (isGenerationLink(connection)) continue;
       const sourceNodeId = idMap.get(connection.sourceNodeId);
       const targetNodeId = idMap.get(connection.targetNodeId);
       if (!sourceNodeId || !targetNodeId) continue;

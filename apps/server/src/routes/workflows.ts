@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { desc, eq } from "drizzle-orm";
 import { getDb, workflows } from "@researchflow/db";
-import { deleteWorkflow } from "@researchflow/agent-runtime";
+import { deleteWorkflow, GraphSyncError, readWorkflowGraph, updateWorkflow } from "@researchflow/agent-runtime";
 import {
   createWorkflowSchema,
   updateWorkflowSchema,
@@ -55,6 +55,11 @@ workflowsRouter.post("/", async (c) => {
   }
 });
 
+workflowsRouter.get("/:id/graph", c => {
+  const bundle = readWorkflowGraph(c.req.param("id"));
+  return bundle ? c.json(bundle) : c.json({ error: "工作流已不存在" }, 404);
+});
+
 workflowsRouter.get("/:id", async (c) => {
   try {
     const id = c.req.param("id");
@@ -73,26 +78,13 @@ workflowsRouter.get("/:id", async (c) => {
 workflowsRouter.put("/:id", async (c) => {
   try {
     const id = c.req.param("id");
-    const db = await getDb();
     const parsed = await parseJsonBody(c, updateWorkflowSchema);
     if (!parsed.ok) return parsed.response;
-    const data = parsed.data;
-    const updates: Record<string, unknown> = { updatedAt: Date.now() };
-    if (data.name !== undefined) updates.name = data.name;
-    if (data.canvasState !== undefined) {
-      updates.canvasState =
-        typeof data.canvasState === "string"
-          ? data.canvasState
-          : JSON.stringify(data.canvasState);
-    }
-    const [updated] = await db
-      .update(workflows)
-      .set(updates)
-      .where(eq(workflows.id, id))
-      .returning();
+    const updated = updateWorkflow(id, parsed.data);
     if (!updated) return c.json({ error: "Workflow not found" }, 404);
     return c.json(updated);
-  } catch {
+  } catch (error) {
+    if (error instanceof GraphSyncError) return c.json({ error: error.message }, error.status);
     return c.json({ error: "Failed to update workflow" }, 500);
   }
 });
@@ -104,7 +96,8 @@ workflowsRouter.delete("/:id", async (c) => {
       return c.json({ error: "Workflow not found" }, 404);
     }
     return c.json({ success: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof GraphSyncError) return c.json({ error: error.message }, error.status);
     return c.json({ error: "Failed to delete workflow" }, 500);
   }
 });
