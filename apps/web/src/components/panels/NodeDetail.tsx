@@ -4,6 +4,7 @@ import { getModule, isPlanStep, type ResearchRound, type RunScope } from '@resea
 import { ResearchHistory } from './ResearchHistory';
 import { ArrowLeft, ScanSearch, Settings2, Sparkles } from 'lucide-react';
 import { canAskAbout } from '@/lib/canvas-agent';
+import { DEMO_MODE } from '@/lib/demo';
 import { ModuleIcon } from '../canvas/ModuleIcon';
 import { Materials } from './Materials';
 import { resolveSources } from '@/lib/evidence';
@@ -551,7 +552,7 @@ export function NodeDetail(props: NodeDetailProps) {
       </div>
 
       <ScrollableContainer contentStyle={panelContentStyle()}>
-        {node.type === 'ask' && !running && <ResearchHistory node={node} changed={evidence.changed}
+        {!DEMO_MODE && node.type === 'ask' && !running && <ResearchHistory node={node} changed={evidence.changed}
           onFocus={onFocusNode} onResume={props.onContinue} />}
         {(previous || versions.length > 0 || node.config._reviewStatus === 'pending') && <nav className="rf-versions" aria-label="回答版本">
           {previous && <button className="rf-quiet" onClick={() => onFocusNode(previous.id)}>
@@ -797,7 +798,8 @@ export function NodeDetail(props: NodeDetailProps) {
               backgroundColor: 'var(--rf-surface)',
             }}
           >
-            {node.type === 'planner' ? '填写研究目标，生成可编辑的工作流' : inputs.length ? '确认执行范围后，点击下方「运行」' : '请先添加输入材料'}
+            {DEMO_MODE ? '可在这里编辑节点。运行 Agent 请使用本地版。' :
+              node.type === 'planner' ? '填写研究目标，生成可编辑的工作流' : inputs.length ? '确认执行范围后，点击下方「运行」' : '请先添加输入材料'}
           </div>
         )}
       </ScrollableContainer>
@@ -813,10 +815,10 @@ export function NodeDetail(props: NodeDetailProps) {
           <button className="rf-follow" onClick={onAsk}>
             <Sparkles size={15} />{node.type === 'ask' ? '基于回答继续追问' : '基于此节点提问'}
           </button>
-          {node.type === 'ask' && !evidence.changed && <button className="rf-follow" onClick={() => props.onContinue()}
+          {!DEMO_MODE && node.type === 'ask' && !evidence.changed && <button className="rf-follow" onClick={() => props.onContinue()}
             title="只读检查现有依据，预览如何补充研究"><ScanSearch size={15} />继续研究</button>}
         </div>}
-        {node.type === 'pdf-input' ? (
+        {DEMO_MODE && node.type === 'pdf-input' ? <p className="rf-caption">上传论文请使用本地版。</p> : node.type === 'pdf-input' ? (
           <label
             style={{
               display: 'flex',

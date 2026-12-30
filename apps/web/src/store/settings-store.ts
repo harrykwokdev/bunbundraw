@@ -1,5 +1,6 @@
 import { readyModel } from '@researchflow/shared';
 import { create } from 'zustand';
+import { DEMO_MODE } from '../lib/demo';
 
 export type ConfigStatus = 'unknown' | 'testing' | 'ok' | 'error';
 
@@ -30,7 +31,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 function loadSettings(): AppSettings {
-  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
+  if (DEMO_MODE || typeof window === 'undefined') return DEFAULT_SETTINGS;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -61,6 +62,7 @@ interface SettingsState {
 }
 
 function save(settings: AppSettings) {
+  if (DEMO_MODE) return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 }
 

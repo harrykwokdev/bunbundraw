@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { createShapeId, Tldraw, useEditor, useValue, type TLShapeId } from 'tldraw';
 import { Maximize, Settings, Sparkles } from 'lucide-react';
 import { canAskAbout, positionForAgent, type AgentRequest } from '@/lib/canvas-agent';
+import { DEMO_MODE } from '@/lib/demo';
+import { demoGraph } from '@/lib/demo-graph';
 import { AgentComposer } from './AgentComposer';
 import { useSettingsStore } from '@/store/settings-store';
 import { executionGraph, getModule, hasResult, isPlanStep, type ResearchRound } from '@researchflow/shared';
@@ -44,7 +46,7 @@ function WorkflowStatusBar() {
         ? '已保存'
         : saveStatus === 'error'
           ? '保存失败'
-          : '自动保存';
+          : DEMO_MODE ? '仅本页' : '自动保存';
 
   return (
     <div
@@ -202,6 +204,7 @@ function CanvasInner() {
 
   const saveQueue = useRef(Promise.resolve());
   const persistWorkflow = useCallback(async () => {
+    if (DEMO_MODE) return;
     if (useWorkflowStore.getState().run?.status === 'running') return;
     if (!workflowId || hydratedWorkflowIdRef.current !== workflowId) return;
     setSaveStatus('saving');
@@ -235,6 +238,7 @@ function CanvasInner() {
   }, [persistWorkflow]);
 
   const schedulePersist = useCallback(() => {
+    if (DEMO_MODE) return;
     if (useWorkflowStore.getState().run?.status === 'running') return;
     if (hydratingRef.current || hydratedWorkflowIdRef.current !== workflowId) return;
     setSaveStatus('saving');
@@ -292,6 +296,8 @@ function CanvasInner() {
       root.style.width = panelWidth && window.innerWidth >= 760
         ? `calc(100% - ${panelWidth})`
         : '100%';
+      // Fit against the resized canvas before tldraw's next resize observer pass.
+      editor.updateViewportScreenBounds(editor.getContainer());
     };
     updateCanvasWidth();
     const frame = requestAnimationFrame(() => {
@@ -318,6 +324,16 @@ function CanvasInner() {
     };
   }, [editor, selectedNodeId, panelWidth]);
 
+  function openDemo() {
+    if (!DEMO_MODE || !workflowId || nodes.length) return;
+    const example = demoGraph(workflowId);
+    applyRecords(editor, example.nodes, 'append');
+    useWorkflowStore.getState().setConnections(example.connections);
+    focusIds.current = new Set(example.nodes.map(n => n.id));
+    setComposer(null);
+    editor.select(example.answerId as TLShapeId);
+  }
+
   function submitToAgent({ prompt, modelId, sources }: AgentRequest) {
     if (running || !workflowId) return;
     const id = createShapeId();
@@ -334,7 +350,7 @@ function CanvasInner() {
     setComposer(null);
     focusIds.current = new Set([id, ...sources.map((source) => source.id)]);
     editor.select(id);
-    void runNode(id, 'node');
+    if (!DEMO_MODE) void runNode(id, 'node');
   }
 
   function editInputs(ids: string[]) {
@@ -472,7 +488,7 @@ function CanvasInner() {
         </button>}
       </div>
       {composing && !running && <AgentComposer key={workflowId} nodes={nodes}
-        initialSources={composer ?? []} welcome={welcome} onSubmit={submitToAgent}
+        initialSources={composer ?? []} welcome={welcome} onSubmit={submitToAgent} onExample={openDemo}
         onClose={() => { setComposer(null); setDismissed(true); }} onSettings={() => setSettingsOpen(true)} />}
       <ConnectionOverlay highlight={highlight} />
       {reviewing && workflowId && selectedNode && <ContinueResearch key={workflowId + selectedNode.id}
@@ -554,7 +570,7 @@ export function Canvas() {
       <Tldraw
         shapeUtils={shapeUtils}
         licenseKey={import.meta.env.VITE_TLDRAW_LICENSE_KEY || undefined}
-        components={{ MainMenu: CustomMainMenu, StylePanel: null }}
+        components={{ ...(!DEMO_MODE && { MainMenu: CustomMainMenu }), StylePanel: null }}
       >
         <CanvasInner />
       </Tldraw>

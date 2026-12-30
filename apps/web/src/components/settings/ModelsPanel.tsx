@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Check, ChevronDown, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { MODEL_PRESETS, presetFor, readyModel } from '@researchflow/shared';
 import { useSettingsStore, type LLMConfig } from '@/store/settings-store';
+import { DEMO_MODE } from '@/lib/demo';
 import { ScrollableContainer } from '@/components/canvas/shapes/ScrollableContainer';
 import './models.css';
 
@@ -96,7 +97,8 @@ function ModelCard({ config, open, onToggle }: { config: LLMConfig; open: boolea
         <button onClick={() => { update({ baseUrl: address.trim(), apiKey: '' }); setAddress(null); }}>确认更换</button>
       </div>}
       <label>API Key {preset?.id === 'ollama' ? '· 本机可留空' : ''}
-        <input type="password" value={apiKey} disabled={address !== null} autoComplete="off" placeholder="仅保存在当前浏览器"
+        <input type="password" value={apiKey} disabled={DEMO_MODE || address !== null} autoComplete="off"
+          placeholder={DEMO_MODE ? '演示版无需密钥' : '仅保存在当前浏览器'}
           onChange={(e) => update({ apiKey: e.target.value })} />
       </label>
       <div className="rf-row">
@@ -105,7 +107,7 @@ function ModelCard({ config, open, onToggle }: { config: LLMConfig; open: boolea
             onChange={(e) => update({ model: e.target.value })} placeholder="填写服务商提供的准确 ID" />
           <datalist id={'rf-options-' + id}>{models.map((m) => <option key={m} value={m} />)}</datalist>
         </label>
-        <button disabled={!canLoad || busy} title={preset ? '发送请求到本配置的模型列表接口' : '自定义地址请手动填写模型 ID'}
+        <button disabled={DEMO_MODE || !canLoad || busy} title={preset ? '发送请求到本配置的模型列表接口' : '自定义地址请手动填写模型 ID'}
           onClick={() => request('models')}><RefreshCw size={13} />{loading ? '读取中' : '读取模型列表'}</button>
       </div>
       {!!models.length && <label>接口返回的模型
@@ -120,7 +122,7 @@ function ModelCard({ config, open, onToggle }: { config: LLMConfig; open: boolea
           onClick={() => update({ model: name })}>{name}</button>)}
       </div>}
       {notice && <small role="status">{notice}</small>}
-      <button className="rf-test-model" disabled={busy || !readyModel(config)} onClick={() => request('test')}>
+      <button className="rf-test-model" disabled={DEMO_MODE || busy || !readyModel(config)} onClick={() => request('test')}>
         {status === 'testing' ? '正在请求模型…' : status === 'ok' ? '连接正常 · 再次检测' : '检测连接'}
       </button>
       {status === 'error' && <div role="alert" className="rf-caution">{configError[id]}</div>}
@@ -144,7 +146,7 @@ export function ModelsPanel() {
           provider: preset.provider, baseUrl: preset.baseUrl, model: preset.models[0],
         } : {}))}><Plus size={15} />添加配置</button>
       </div>
-      <small>选择模板新建配置。密钥仅保存在此浏览器，检测连接会发送一条短消息。</small>
+      <small>{DEMO_MODE ? '可预览模型模板。填写密钥和连接模型请使用本地版。' : '选择模板新建配置。密钥仅保存在此浏览器，检测连接会发送一条短消息。'}</small>
       {settings.configs.map((config) => <ModelCard key={config.id} config={config} open={config.id === openId}
         onToggle={() => setOpenId(openId === config.id ? null : config.id)} />)}
     </div>

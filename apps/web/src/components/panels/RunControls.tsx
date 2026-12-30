@@ -4,6 +4,7 @@ import { executionGraph, getModule, isPlanStep, type RunScope } from '@researchf
 import { useWorkflowStore, type WorkflowNode } from '@/store/workflow-store';
 import { useSettingsStore } from '@/store/settings-store';
 import { nodeTitle } from '@/lib/canvas-agent';
+import { DEMO_MODE } from '@/lib/demo';
 import { ModuleIcon } from '../canvas/ModuleIcon';
 import { STATUS_CONFIG } from '../canvas/shapes/shared';
 
@@ -124,14 +125,14 @@ export function RunControls({ node, nodes, onExecute, onCancel, onFocusNode, onF
       {!missing && disconnected && (disconnected.id === node.id
         ? <p className="rf-caution">请先在「输入与配置」中添加材料。</p>
         : <button className="rf-caution" onClick={() => onFocusNode(disconnected.id)}>为「{nodeTitle(disconnected)}」添加输入材料 ↗</button>)}
-      <div className="rf-row">
+      {DEMO_MODE ? <p className="rf-caption">在线演示仅供编辑和查看，请在本地运行。</p> : <div className="rf-row">
         {existing && <button className="rf-secondary" onClick={() => setConfirming(true)}><RefreshCw size={14} />重新规划</button>}
         <button className="rf-primary" disabled={!!missing || !!disconnected || !!changed || (planning && !String(node.config.goal ?? '').trim())}
           onClick={() => onExecute(node.id, scope)}>
           {planning && !existing ? <Sparkles size={15} /> : <Play size={14} fill="currentColor" />}
           {planning ? (existing ? `运行计划 · ${graph.targets.size} 步` : '生成计划') : node.status === 'done' || node.status === 'stale' ? '重新运行' : '运行'}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

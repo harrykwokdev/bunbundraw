@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { DemoBanner } from "@/components/DemoBanner";
+import { DEMO_MODE } from "@/lib/demo";
 import { createWorkflow, listWorkflows, loadWorkflow } from "@/lib/workflows";
 import { useWorkflowStore } from "@/store/workflow-store";
 
-const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "1";
 const canvasModule = import("@/components/canvas/Canvas");
 const Canvas = lazy(() =>
   canvasModule.then((module) => ({ default: module.Canvas })),
@@ -29,9 +29,7 @@ export default function App() {
     let cancelled = false;
 
     async function init() {
-      // Static demo build (GitHub Pages): there is no backend, so skip the
-      // workflow API roundtrip and seed a local-only workflow id. The canvas
-      // still renders; downstream API calls will fail with caught errors.
+      // The static demo keeps a temporary workflow in the current tab.
       if (DEMO_MODE) {
         activateWorkflow({
           id: `demo-${crypto.randomUUID().slice(0, 8)}`,
@@ -118,9 +116,9 @@ export default function App() {
 
   return (
     <Suspense fallback={<LoadingScreen />}>
-      <main className="h-screen w-screen overflow-hidden">
-        {DEMO_MODE && <DemoBanner />}
+      <main className={DEMO_MODE ? "rf-demo" : "h-screen w-screen overflow-hidden"}>
         <Canvas />
+        {DEMO_MODE && <DemoBanner />}
       </main>
     </Suspense>
   );

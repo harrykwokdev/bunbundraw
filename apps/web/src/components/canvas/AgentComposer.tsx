@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Check, ChevronDown, CornerDownLeft, Paperclip, Settings2, Sparkles, X } from 'lucide-react';
 import { useSettingsStore, type LLMConfig } from '@/store/settings-store';
 import { canAskAbout, nodeTitle, type AgentRequest } from '@/lib/canvas-agent';
+import { DEMO_MODE } from '@/lib/demo';
 import type { WorkflowNode } from '@/store/workflow-store';
 import { ModuleIcon } from './ModuleIcon';
 
@@ -63,10 +64,11 @@ interface ComposerProps {
   welcome: boolean;
   onClose: () => void;
   onSubmit: (request: AgentRequest) => void;
+  onExample: () => void;
   onSettings: () => void;
 }
 
-export function AgentComposer({ nodes, initialSources, welcome, onClose, onSubmit, onSettings }: ComposerProps) {
+export function AgentComposer({ nodes, initialSources, welcome, onClose, onSubmit, onSettings, onExample }: ComposerProps) {
   const [prompt, setPrompt] = useState('');
   const [ids, setIds] = useState(initialSources);
   const [pick, setPick] = useState(false);
@@ -76,12 +78,14 @@ export function AgentComposer({ nodes, initialSources, welcome, onClose, onSubmi
   const model = useAgentModel(sources[0]?.config._llmConfigId);
   const { selected } = model;
   const asking = ids.length > 0;
-  const ok = !!(selected && prompt.trim() && !missing);
+  const example = DEMO_MODE && welcome && !prompt.trim();
+  const ok = !!((DEMO_MODE || selected) && prompt.trim() && !missing);
   const toggle = (id: string) => {
     setIds((current) => current.includes(id) ? current.filter((key) => key !== id) : [...current, id]);
   };
   const submit = () => {
-    if (ok) onSubmit({ prompt: prompt.trim(), modelId: selected.id, sources });
+    if (example) onExample();
+    else if (ok) onSubmit({ prompt: prompt.trim(), modelId: selected?.id, sources });
   };
 
   useEffect(() => {
@@ -103,13 +107,14 @@ export function AgentComposer({ nodes, initialSources, welcome, onClose, onSubmi
         <div className="rf-intro">
           <div className="rf-kicker"><Sparkles size={16} /> ResearchFlow</div>
           <h1>你想研究什么？</h1>
-          <p>先让 Agent 画出计划。你可以调整每一步，再决定何时运行。</p>
+          <p>{DEMO_MODE ? '打开示例，点引用编号核对原文。也可以输入自己的问题，试着搭建画布。' :
+            '先让 Agent 画出计划。你可以调整每一步，再决定何时运行。'}</p>
         </div>
       )}
       <div className="rf-prompt">
         <div className="rf-row">
           <strong className="rf-agent-title"><Sparkles size={16} />{asking ? '基于材料提问' : '规划研究'}</strong>
-          {!welcome && <span className="rf-hint">{asking ? '保留原节点，另建回答' : '仅生成计划'}</span>}
+          {!welcome && <span className="rf-hint">{DEMO_MODE ? '仅创建节点' : asking ? '保留原节点，另建回答' : '仅生成计划'}</span>}
           <button className="rf-icon-btn" aria-label="收起 Agent" title="收起 Agent" onClick={onClose}><X size={16} /></button>
         </div>
         {asking && <div className="rf-chips">
@@ -140,8 +145,8 @@ export function AgentComposer({ nodes, initialSources, welcome, onClose, onSubmi
             <Paperclip size={14} />材料{asking && ` · ${ids.length}`}
           </button>}
           <AgentModelPicker model={model} onSettings={onSettings} />
-          <button type="button" className="rf-primary" disabled={!ok} title="⌘ / Ctrl + Enter" onClick={submit}>
-            {asking ? '提问' : '生成计划'}<ArrowUp size={15} />
+          <button type="button" className="rf-primary" disabled={!ok && !example} title="⌘ / Ctrl + Enter" onClick={submit}>
+            {example ? '打开示例画布' : DEMO_MODE ? '添加到画布' : asking ? '提问' : '生成计划'}<ArrowUp size={15} />
           </button>
         </div>
       </div>

@@ -27,10 +27,11 @@ A visual research agent (可视化科研 Agent). Drag nodes onto an infinite can
 
 **🌐 Live UI preview**: [harrykwokdev.github.io/bunbundraw](https://harrykwokdev.github.io/bunbundraw/)
 
-The hosted version is a **static UI preview** — you can drag nodes around and
-explore the interface, but running nodes, file uploads, and the cross-workflow
-library all require the local backend. The [Quick Start](#quick-start) below
-gets you a fully functional instance in under a minute.
+Choose **打开示例画布** to explore a saved comparison of DPR and BEIR. Click
+either citation to highlight the matching abstract excerpt and open its source.
+You can also type a goal and choose **添加到画布** to create your own nodes.
+The demo resets on refresh and needs no API key. To run models, upload files
+or save workflows, follow the [local setup](#quick-start).
 
 ### Continue research on the canvas · v0.2.0-preview.1
 

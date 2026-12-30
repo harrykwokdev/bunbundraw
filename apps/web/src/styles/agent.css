@@ -1,5 +1,5 @@
 /* Canvas controls share the same sizing and keyboard treatment as the inspector. */
-.rf-workspace { container-type: inline-size; }
+.rf-workspace { container-type: inline-size; isolation: isolate; }
 .rf-workspace .tl-background {
   background-color: #f8f9fc;
   background-image: radial-gradient(#dde1eb .85px, transparent .9px);

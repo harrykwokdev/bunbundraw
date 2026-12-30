@@ -3,7 +3,7 @@ import type { WorkflowNode } from '../store/workflow-store';
 
 export interface AgentRequest {
   prompt: string;
-  modelId: string;
+  modelId?: string;
   sources: WorkflowNode[];
 }
 
