@@ -64,7 +64,7 @@ interface ComposerProps {
   welcome: boolean;
   onClose: () => void;
   onSubmit: (request: AgentRequest) => void;
-  onExample: () => void;
+  onExample?: () => void;
   onSettings: () => void;
 }
 
@@ -78,7 +78,7 @@ export function AgentComposer({ nodes, initialSources, welcome, onClose, onSubmi
   const model = useAgentModel(sources[0]?.config._llmConfigId);
   const { selected } = model;
   const asking = ids.length > 0;
-  const example = DEMO_MODE && welcome && !prompt.trim();
+  const example = onExample && welcome && !prompt.trim();
   const ok = !!((DEMO_MODE || selected) && prompt.trim() && !missing);
   const toggle = (id: string) => {
     setIds((current) => current.includes(id) ? current.filter((key) => key !== id) : [...current, id]);

@@ -31,3 +31,54 @@ body:has(.rf-demo) .rf-detail { max-height: calc(100dvh - var(--rf-demo-height))
   .rf-demo-info { display: none; }
   .rf-demo-bar { gap: 10px; }
 }
+
+.rf-board {
+  position: relative;
+  overflow: hidden;
+  color: #24324b;
+  background: radial-gradient(#dfe3ef .9px, transparent 1px) 0 0 / 20px 20px #f8f9fc;
+}
+@media (min-width: 760px) {
+  .rf-board { width: calc(100% - var(--panel)); }
+}
+.rf-board-surface { position: absolute; inset: 0; touch-action: none; user-select: none; cursor: grab; }
+.rf-board-surface:active, .rf-board-node:active { cursor: grabbing; }
+.rf-board-world { transform-origin: top left; position: absolute; }
+.rf-board-node {
+  position: absolute;
+  cursor: grab;
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border: 1px solid var(--rf-border);
+  border-left-width: 3px;
+  border-radius: 11px;
+  box-shadow: var(--rf-shadow);
+  text-align: left;
+  font: 12px/1.6 var(--rf-font-sans);
+  overflow: hidden;
+}
+.rf-board-node:is([aria-pressed=true],[data-highlight=true],:focus-visible) { outline: 2px solid #7964de; outline-offset: 3px; }
+.rf-board-node:hover { box-shadow: var(--rf-shadow-md); }
+.rf-board-node > span:first-child { display: flex; align-items: center; gap: 7px; width: 100%; padding: 10px; }
+.rf-board-node b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rf-board-node > span:nth-child(2) { margin: 11px 12px 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }
+.rf-board-node > small { margin-top: auto; padding: 3px 12px 9px; color: #64748b; }
+.rf-board-brand, .rf-board-zoom, .rf-board-zoom button { display: flex; align-items: center; gap: 6px; }
+.rf-board-brand { position: absolute; top: 18px; left: 19px; font-size: 14px; font-weight: 650; color: #4937b4; }
+.rf-board-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  padding: 4px;
+  background: white;
+  border: 1px solid var(--rf-border);
+  border-radius: 10px;
+  box-shadow: var(--rf-shadow);
+}
+.rf-board-zoom button { font-size: 12px; cursor: pointer; padding: 7px; border-radius: 6px; }
+.rf-board-zoom button:hover { background: var(--rf-surface-2); }
+@container (max-width: 355px) {
+  .rf-board-brand { display: none; }
+}

@@ -1,5 +1,4 @@
 import { ModuleIcon } from '../ModuleIcon';
-import { DEMO_MODE } from '@/lib/demo';
 import {
   BaseBoxShapeUtil,
   HTMLContainer,
@@ -457,7 +456,7 @@ export class DataNodeShapeUtil extends BaseBoxShapeUtil<DataNodeShape> {
                 )}
               </ScrollableContainer>
 
-              {!isToolDataNode && !DEMO_MODE && (
+              {!isToolDataNode && (
                 <div
                   style={{
                     display: 'flex',

@@ -4,7 +4,11 @@ import { DEMO_MODE } from "@/lib/demo";
 import { createWorkflow, listWorkflows, loadWorkflow } from "@/lib/workflows";
 import { useWorkflowStore } from "@/store/workflow-store";
 
-const canvasModule = import("@/components/canvas/Canvas");
+// Pages serves a standalone, in-memory React canvas. Only the full app loads
+// the tldraw editor and its production licensing configuration.
+const canvasModule = import.meta.env.VITE_DEMO_MODE === "1"
+  ? import("@/components/canvas/DemoCanvas")
+  : import("@/components/canvas/Canvas");
 const Canvas = lazy(() =>
   canvasModule.then((module) => ({ default: module.Canvas })),
 );
