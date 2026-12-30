@@ -1,17 +1,15 @@
 import { useState } from 'react';
-import { useEditor, useValue } from 'tldraw';
 import { ChevronLeft, Blocks } from 'lucide-react';
 import { getModulesByCategory } from '@researchflow/shared';
 import { useWorkflowStore } from '@/store/workflow-store';
 import { ModuleIcon } from './ModuleIcon';
 
 interface ToolbarProps {
+  narrow: boolean;
   onAddNode: (moduleType: string, shapeType: string) => void;
 }
 
-export function Toolbar({ onAddNode }: ToolbarProps) {
-  const editor = useEditor();
-  const narrow = useValue('compact toolbar', () => editor.getViewportScreenBounds().w <= 950, [editor]);
+export function Toolbar({ onAddNode, narrow }: ToolbarProps) {
   const [override, setCompact] = useState<boolean | null>(null);
   const compact = override ?? narrow;
   const running = useWorkflowStore((s) => s.run?.status === 'running');
